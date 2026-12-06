@@ -857,6 +857,7 @@ fun AgentTaskDetail(
                 AgentUserInputCard(
                     request = request,
                     onSubmit = { answers -> services.agentRuns.respondToUserInput(task.id, request.id, answers) },
+                    modifier = Modifier.heightIn(max = 320.dp),
                 )
             }
         }
