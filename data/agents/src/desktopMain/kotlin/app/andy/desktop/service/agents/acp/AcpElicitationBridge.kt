@@ -218,7 +218,7 @@ internal fun acpElicitationPrompt(
     properties.forEach { (key, property) ->
         if (key in consumed) return@forEach
         // Pair a freeform companion with its base even when providers list it first.
-        if (key.endsWith(CUSTOM_SUFFIX) && key.removeSuffix(CUSTOM_SUFFIX) in properties) return@forEach
+        if (isCompanionKey(key, properties)) return@forEach
         val customKey = customCompanionKey(key, properties).also { companion ->
             if (companion != null) consumed += companion
         }
@@ -277,25 +277,41 @@ private fun elicitationRequestId(taskId: String, request: CreateElicitationReque
     }
 }
 
-private const val CUSTOM_SUFFIX = "_custom"
+/**
+ * Freeform companions appended to choice fields: OpenCode ships `${key}_custom`, while
+ * Antigravity ships `${key}_other`. Both must merge into the base question instead of
+ * surfacing as extra, apparently-optional questions that block submission.
+ */
+internal val FREEFORM_COMPANION_SUFFIXES = listOf("_custom", "_other")
 
-/** OpenCode's question fields ship a `${key}_custom` companion for freeform answers. */
+private fun isCompanionKey(
+    key: String,
+    properties: Map<String, ElicitationPropertySchema>,
+): Boolean = FREEFORM_COMPANION_SUFFIXES.any { suffix ->
+    key.endsWith(suffix) &&
+        key.removeSuffix(suffix).let { base ->
+            base in properties && customCompanionKey(base, properties) == key
+        }
+}
+
 private fun customCompanionKey(
     key: String,
     properties: Map<String, ElicitationPropertySchema>,
 ): String? {
-    val candidate = "$key$CUSTOM_SUFFIX"
-    if (candidate !in properties) return null
     val base = properties[key]
-    val companion = properties[candidate]
     // Only pair values that form a choice; a lone freeform string is its own question.
-    if (base !is ElicitationPropertySchema.StringProperty &&
-        base !is ElicitationPropertySchema.ArrayProperty
-    ) {
-        return null
+    val baseIsChoice = when (base) {
+        is ElicitationPropertySchema.StringProperty -> base.options().isNotEmpty()
+        is ElicitationPropertySchema.ArrayProperty -> true
+        else -> false
     }
-    if (companion !is ElicitationPropertySchema.StringProperty) return null
-    return candidate
+    if (!baseIsChoice) return null
+    return FREEFORM_COMPANION_SUFFIXES.firstNotNullOfOrNull { suffix ->
+        val candidate = "$key$suffix"
+        (properties[candidate] as? ElicitationPropertySchema.StringProperty)
+            ?.takeIf { it.options().isEmpty() }
+            ?.let { candidate }
+    }
 }
 
 private fun ElicitationPropertySchema.kind(options: List<AcpElicitationOption>): AcpElicitationFieldKind = when (this) {
