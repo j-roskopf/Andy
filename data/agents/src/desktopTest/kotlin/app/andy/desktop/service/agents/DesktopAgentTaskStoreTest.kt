@@ -15,6 +15,7 @@ import app.andy.model.AgentSkill
 import app.andy.model.AgentTask
 import app.andy.model.AgentStatus
 import app.andy.model.AgentUserInputOption
+import app.andy.model.AgentUserInputOrigin
 import app.andy.model.AgentUserInputQuestion
 import app.andy.model.AgentUserInputRequest
 import app.andy.model.AgentChangeSummary
@@ -150,6 +151,79 @@ class DesktopAgentTaskStoreTest {
         assertEquals(mapOf("codex" to "/bin/codex"), loaded.binaryOverrides)
         assertEquals(4, loaded.maxConcurrent)
         assertEquals(task.completedChanges?.diffs, store.loadCompletedDiffs("task-abc"))
+    }
+
+    @Test
+    fun roundTripsFreeformOnlyDecisionQuestions() = withStore { store ->
+        val task = AgentTask(
+            id = "task-freeform",
+            title = "collect input",
+            prompt = "ask",
+            agent = AgentKind.Antigravity,
+            status = AgentStatus.Blocked,
+            createdAtMillis = 1,
+            userInputRequest = AgentUserInputRequest(
+                id = "request-freeform",
+                questions = listOf(
+                    AgentUserInputQuestion(
+                        id = "notes",
+                        question = "Anything else we should know?",
+                        options = emptyList(),
+                        allowFreeform = true,
+                    ),
+                ),
+            ),
+        )
+
+        store.save(AgentStoreState(tasks = listOf(task)))
+        val loaded = store.load().tasks.single()
+
+        assertEquals(task.userInputRequest, loaded.userInputRequest)
+    }
+
+    @Test
+    fun legacyAcpCompanionQuestionsFoldIntoTheirBaseOnReload() = withStore { store ->
+        val baseOptions = listOf(
+            AgentUserInputOption("A"),
+            AgentUserInputOption("B"),
+            AgentUserInputOption("C"),
+        )
+        val task = AgentTask(
+            id = "task-legacy-acp",
+            title = "legacy card",
+            prompt = "ask",
+            agent = AgentKind.Antigravity,
+            status = AgentStatus.Blocked,
+            createdAtMillis = 1,
+            userInputRequest = AgentUserInputRequest(
+                id = "request-legacy",
+                origin = AgentUserInputOrigin.AcpElicitation,
+                questions = (1..3).flatMap { index ->
+                    listOf(
+                        AgentUserInputQuestion(
+                            id = "q$index",
+                            question = "Question $index",
+                            options = baseOptions,
+                            allowFreeform = false,
+                        ),
+                        // The shape older Andy builds persisted for Antigravity's companion.
+                        AgentUserInputQuestion(
+                            id = "q${index}_other",
+                            header = "Other",
+                            question = "Optional free-form answer to: Question $index",
+                            options = emptyList(),
+                            allowFreeform = true,
+                        ),
+                    )
+                },
+            ),
+        )
+
+        store.save(AgentStoreState(tasks = listOf(task)))
+        val loaded = store.load().tasks.single().userInputRequest!!
+
+        assertEquals(listOf("q1", "q2", "q3"), loaded.questions.map { it.id })
+        assertTrue(loaded.questions.all { it.allowFreeform })
     }
 
     /** A task with completed changes, diffs included. */

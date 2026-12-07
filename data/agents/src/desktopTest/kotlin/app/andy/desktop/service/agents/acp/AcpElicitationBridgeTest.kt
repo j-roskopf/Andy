@@ -113,6 +113,88 @@ class AcpElicitationBridgeTest {
     }
 
     @Test
+    fun antigravityOtherCompanionMergesIntoTheBaseQuestion() {
+        val prompt = acpElicitationPrompt(
+            request(
+                linkedMapOf(
+                    "q0" to choiceProperty("Platform", "Which platforms should ship?"),
+                    "q0_other" to ElicitationPropertySchema.StringProperty(
+                        title = "Other",
+                        description = "Optional free-form answer to: Which platforms should ship?",
+                    ),
+                ),
+            ),
+            taskId = "task-1",
+        )!!
+
+        val card = prompt.request.questions.single()
+        assertEquals("q0", card.id)
+        assertEquals("Which platforms should ship?", card.question)
+        assertEquals(listOf("Desktop only", "Desktop and web"), card.options.map { it.label })
+        assertTrue(card.allowFreeform)
+
+        // Answering only the base option is complete; the companion is not a second question.
+        assertTrue(prompt.isComplete(mapOf("q0" to "Desktop only")))
+        val selected = acceptedContent(prompt.response(mapOf("q0" to "Desktop only")).action)
+        assertEquals(ElicitationContentValue.StringValue("Desktop only"), selected["q0"])
+        assertNull(selected["q0_other"])
+
+        val freeform = acceptedContent(prompt.response(mapOf("q0" to "iOS and Android")).action)
+        assertEquals(ElicitationContentValue.StringValue("iOS and Android"), freeform["q0_other"])
+        assertNull(freeform["q0"])
+    }
+
+    @Test
+    fun otherCompanionListedBeforeItsBaseStillMerges() {
+        val prompt = acpElicitationPrompt(
+            request(
+                linkedMapOf(
+                    "q0_other" to ElicitationPropertySchema.StringProperty(
+                        title = "Other",
+                        description = "Optional free-form answer to: Which platforms should ship?",
+                    ),
+                    "q0" to choiceProperty("Platform", "Which platforms should ship?"),
+                ),
+            ),
+            taskId = "task-1",
+        )!!
+
+        assertEquals(listOf("q0"), prompt.request.questions.map { it.id })
+        assertTrue(prompt.request.questions.single().allowFreeform)
+    }
+
+    @Test
+    fun multipleQuestionsWithOtherCompanionsNeedOnlyTheBaseAnswers() {
+        val prompt = acpElicitationPrompt(
+            request(
+                linkedMapOf(
+                    "q0" to choiceProperty("Platform", "Which platforms should ship?"),
+                    "q0_other" to ElicitationPropertySchema.StringProperty(
+                        title = "Other",
+                        description = "Optional free-form answer to: Which platforms should ship?",
+                    ),
+                    "q1" to choiceProperty("Storage", "How temporary should the list be?"),
+                    "q1_other" to ElicitationPropertySchema.StringProperty(
+                        title = "Other",
+                        description = "Optional free-form answer to: How temporary should the list be?",
+                    ),
+                ),
+            ),
+            taskId = "task-1",
+        )!!
+
+        assertEquals(listOf("q0", "q1"), prompt.request.questions.map { it.id })
+        assertTrue(
+            prompt.isComplete(
+                mapOf(
+                    "q0" to "Desktop only",
+                    "q1" to "Desktop and web",
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun multiselectQuestionSendsAnArray() {
         val prompt = acpElicitationPrompt(
             request(

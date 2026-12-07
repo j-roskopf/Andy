@@ -1,7 +1,10 @@
 package app.andy.ui.agents
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,14 +15,22 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import app.andy.model.AgentEvent
+import app.andy.model.AgentUserInputOption
+import app.andy.model.AgentUserInputOrigin
+import app.andy.model.AgentUserInputQuestion
+import app.andy.model.AgentUserInputRequest
 import app.andy.ui.theme.AndyTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -681,6 +692,119 @@ class AgentTranscriptUiTest {
             waitForIdle()
 
             onNodeWithText("# heading\n**bold** and `code`").assertIsDisplayed()
+        }
+
+    @Test
+    fun manyPendingQuestionsStayBoundedAndScrollable() =
+        runTranscriptUiTest {
+            val questions = (1..6).map { index ->
+                AgentUserInputQuestion(
+                    id = "q$index",
+                    question = "Decision question $index for the implementation plan?",
+                    options = listOf(
+                        AgentUserInputOption("Option ${index}A", "First choice for question $index"),
+                        AgentUserInputOption("Option ${index}B", "Second choice for question $index"),
+                    ),
+                )
+            }
+            val request = AgentUserInputRequest(
+                id = "req-many",
+                questions = questions,
+                origin = AgentUserInputOrigin.AcpElicitation,
+            )
+            var submitted: Map<String, String>? = null
+            setContent {
+                AndyTheme {
+                    AgentTranscript(
+                        events = listOf(
+                            AgentEvent.UserMessage(atMillis = 1, text = "add shopping mode"),
+                            AgentEvent.AssistantText(atMillis = 2, text = "I have a few questions before starting."),
+                        ),
+                        isActive = false,
+                        pendingContent = {
+                            AgentUserInputCard(
+                                request = request,
+                                onSubmit = { submitted = it },
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            waitForIdle()
+
+            val pendingBounds = onNodeWithTag("pending-task-input").getUnclippedBoundsInRoot()
+            // Test viewport is 500dp tall; pinned decision card must stay capped around half the pane.
+            assertTrue(
+                pendingBounds.height <= 260.dp,
+                "Expected pending-task-input height <= 260.dp, got ${pendingBounds.height}",
+            )
+            onNodeWithText("I have a few questions before starting.").assertIsDisplayed()
+            onNodeWithText("Decision needed").assertIsDisplayed()
+            onNodeWithText("Continue").assertIsDisplayed()
+            onNodeWithText("0/6 answered").assertIsDisplayed()
+
+            val lastQuestionBeforeWheel =
+                onNodeWithText("Decision question 6 for the implementation plan?").getUnclippedBoundsInRoot()
+            repeat(8) {
+                onNodeWithTag("agent-user-input-questions").performMouseInput {
+                    moveTo(center)
+                    scroll(10f)
+                }
+                waitForIdle()
+            }
+            val lastQuestionAfterWheel =
+                onNodeWithText("Decision question 6 for the implementation plan?").getUnclippedBoundsInRoot()
+            assertTrue(
+                lastQuestionAfterWheel.top < lastQuestionBeforeWheel.top,
+                "Expected mouse wheel scroll to move question 6 upward " +
+                    "(before=${lastQuestionBeforeWheel.top}, after=${lastQuestionAfterWheel.top})",
+            )
+
+            questions.forEachIndexed { idx, _ ->
+                val optionText = "Option ${idx + 1}A"
+                onNodeWithText(optionText).performScrollTo().assertIsDisplayed().performClick()
+            }
+            waitForIdle()
+
+            onNodeWithText("6/6 answered").assertIsDisplayed()
+            onNodeWithText("Continue").assertIsDisplayed().performClick()
+            waitForIdle()
+
+            assertEquals(
+                (1..6).associate { "q$it" to "Option ${it}A" },
+                submitted,
+            )
+        }
+
+    @Test
+    fun userInputCardRendersInsideUnboundedVerticalScrollParent() =
+        runTranscriptUiTest {
+            val request = AgentUserInputRequest(
+                id = "req-unbounded",
+                questions = (1..4).map { index ->
+                    AgentUserInputQuestion(
+                        id = "q$index",
+                        question = "Unbounded question $index?",
+                        options = listOf(AgentUserInputOption("Yes $index", "")),
+                    )
+                },
+                origin = AgentUserInputOrigin.AcpElicitation,
+            )
+            setContent {
+                AndyTheme {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        AgentUserInputCard(
+                            request = request,
+                            onSubmit = {},
+                        )
+                    }
+                }
+            }
+            waitForIdle()
+
+            onNodeWithText("Unbounded question 1?").assertIsDisplayed()
+            onNodeWithText("Unbounded question 4?").performScrollTo().assertIsDisplayed()
         }
 
     /** Some existing async service tests can leave one failure queued in coroutines-test. */

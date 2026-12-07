@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import app.andy.ui.components.AndyHorizontalDivider
 import app.andy.ui.components.ChatBubbleGroup
 import app.andy.ui.components.ChatBubbleSender
 import app.andy.ui.components.ChatBubbleVariant
@@ -959,17 +961,43 @@ fun AgentTranscript(
                 }
             }
             if (pendingContent != null) {
-                Box(
+                BoxWithConstraints(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .widthIn(max = AndyLayout.ChatContentMaxWidth)
-                        .fillMaxWidth()
-                        .background(AndyColors.ContentBg)
-                        .onSizeChanged { size -> pendingHeightPx = size.height }
-                        .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 14.dp)
-                        .testTag("pending-task-input"),
+                        .fillMaxWidth(),
                 ) {
-                    pendingContent()
+                    val pendingMaxHeight = (maxHeight * 0.5f)
+                        .coerceAtLeast(180.dp)
+                        .coerceAtMost(maxHeight)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = pendingMaxHeight)
+                            .background(AndyColors.ContentBg)
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        if (event.type == PointerEventType.Scroll) {
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                            }
+                            .onSizeChanged { size -> pendingHeightPx = size.height }
+                            .testTag("pending-task-input"),
+                    ) {
+                        AndyHorizontalDivider(Modifier.padding(start = 18.dp, end = 26.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .padding(start = 18.dp, end = 26.dp, top = 8.dp, bottom = 14.dp),
+                        ) {
+                            pendingContent()
+                        }
+                    }
                 }
             }
             PlatformLazyListScrollbar(

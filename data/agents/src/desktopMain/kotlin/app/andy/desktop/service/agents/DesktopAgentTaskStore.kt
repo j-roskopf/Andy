@@ -47,6 +47,7 @@ import app.andy.model.ProjectVerificationVerdict
 import app.andy.model.KanbanBoard
 import app.andy.model.ProjectWorkflowStage
 import app.andy.model.ProjectWorkflowState
+import app.andy.desktop.service.agents.acp.FREEFORM_COMPANION_SUFFIXES
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -915,21 +916,47 @@ internal fun AgentStoreState.toFileDto(): AgentsFileDto = AgentsFileDto(
 )
 
 private fun AgentUserInputRequestDto.toModel(): AgentUserInputRequest? {
+    val questionIds = questions.mapTo(mutableSetOf()) { it.id.trim() }
+    // Older ACP cards stored the provider's freeform companion (q0_custom / q0_other) as
+    // its own question. Fold it back into the base question so a reload cannot present an
+    // extra unanswered question that blocks Continue.
+    val companionIds = if (origin == AgentUserInputOrigin.AcpElicitation.name) {
+        questions.mapNotNullTo(mutableSetOf()) { question ->
+            val questionId = question.id.trim()
+            questionId.takeIf {
+                question.allowFreeform &&
+                    question.options.isEmpty() &&
+                    FREEFORM_COMPANION_SUFFIXES.any { suffix ->
+                        questionId.endsWith(suffix) &&
+                            questionId.removeSuffix(suffix) in questionIds
+                    }
+            }
+        }
+    } else {
+        emptySet()
+    }
+    val baseIdsWithCompanion = companionIds.mapTo(mutableSetOf()) { companionId ->
+        FREEFORM_COMPANION_SUFFIXES.firstNotNullOf { suffix ->
+            companionId.takeIf { it.endsWith(suffix) }?.removeSuffix(suffix)
+        }
+    }
     val parsedQuestions = questions.mapNotNull { question ->
         val id = question.id.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        if (id in companionIds) return@mapNotNull null
         val text = question.question.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
         val options = question.options.mapNotNull { option ->
             option.label.trim().takeIf { it.isNotBlank() }?.let { label ->
                 AgentUserInputOption(label, option.description.trim())
             }
         }
-        if (options.size !in 2..3) return@mapNotNull null
+        // ACP elicitation text fields can be freeform-only, so keep those on reload too.
+        if (options.size !in 2..3 && !(options.isEmpty() && question.allowFreeform)) return@mapNotNull null
         AgentUserInputQuestion(
             id,
             question.header.trim(),
             text,
             options,
-            allowFreeform = question.allowFreeform,
+            allowFreeform = question.allowFreeform || id in baseIdsWithCompanion,
             multiSelect = question.multiSelect,
         )
     }
