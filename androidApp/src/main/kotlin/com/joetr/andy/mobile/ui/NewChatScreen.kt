@@ -80,7 +80,12 @@ fun NewChatScreen(
     var runtime by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var starting by remember { mutableStateOf(false) }
-    val slashCommands = rememberSlashCommands(client, agentId)
+    val slashCommands = rememberSlashCommands(
+        client = client,
+        agentId = agentId,
+        projectId = projectId.takeIf { it.isNotBlank() },
+        runtime = runtime,
+    )
     val slashToken = remember(prompt) { findActiveSlashToken(prompt) }
 
     LaunchedEffect(Unit) {

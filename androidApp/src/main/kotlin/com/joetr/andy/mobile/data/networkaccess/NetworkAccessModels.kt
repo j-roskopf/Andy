@@ -167,7 +167,10 @@ data class ModelOptionDto(
 data class SlashCommandDto(
     val name: String = "",
     val description: String = "",
-)
+    val kind: String = "command",
+) {
+    val isSkill: Boolean get() = kind.equals("skill", ignoreCase = true)
+}
 
 @Serializable
 data class StartChatRequest(

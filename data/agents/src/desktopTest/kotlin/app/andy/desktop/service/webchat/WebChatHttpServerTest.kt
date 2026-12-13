@@ -9,6 +9,7 @@ import app.andy.model.AgentLaneKind
 import app.andy.model.AgentModelOption
 import app.andy.model.AgentProviderDefaults
 import app.andy.model.AgentReasoningEffort
+import app.andy.model.AgentSkill
 import app.andy.model.AgentSlashCommand
 import app.andy.model.AgentStatus
 import app.andy.model.AgentTask
@@ -68,6 +69,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.Flow
@@ -695,6 +697,76 @@ class WebChatHttpServerTest {
     }
 
     @Test
+    fun slashCommandsIncludesUserInvocableSkillsAndResolvesProjectId() = runBlocking {
+        agents.setSkills(
+            listOf(
+                AgentSkill("gh-ship-pr", "Ship a PR end-to-end", "/Users/test/.agents/skills/gh-ship-pr/SKILL.md"),
+                AgentSkill("review", "Duplicate of provider command", "/Users/test/.agents/skills/review/SKILL.md"),
+                AgentSkill("internal-only", "Hidden reference", "/Users/test/.agents/skills/internal/SKILL.md", userInvocable = false),
+            ),
+        )
+        val client = HttpClient(CIO)
+        try {
+            val response = client.get("http://127.0.0.1:$port/api/slash-commands?agent=Codex&projectId=demo")
+            assertEquals(HttpStatusCode.OK, response.status)
+            val body = response.bodyAsText()
+            assertEquals(AgentKind.Codex to "/tmp/demo", agents.lastSkillsRequest)
+            assertTrue(body.contains("\"name\":\"gh-ship-pr\""), body)
+            assertTrue(body.contains("\"kind\":\"skill\""), body)
+            assertFalse(body.contains("\"name\":\"internal-only\""), body)
+            assertEquals(1, Regex("\"name\":\"review\"").findAll(body).count(), body)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun startChatAttachesReferencedSkillsAndOrchestrationMcp() = runBlocking {
+        val shipPr = AgentSkill("gh-ship-pr", "Ship a PR", "/Users/test/.agents/skills/gh-ship-pr/SKILL.md")
+        val loop = AgentSkill("andy-loop", "Run an agent loop", "/Users/test/.gemini/antigravity-cli/skills/andy-loop/SKILL.md")
+        agents.setSkills(listOf(shipPr, loop))
+        val client = HttpClient(CIO)
+        try {
+            val startResp = client.post("http://127.0.0.1:$port/api/chats/start") {
+                header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                setBody("""{"prompt":"/gh-ship-pr ship #42","agent":"Codex","projectId":"demo"}""")
+            }
+            assertEquals(HttpStatusCode.OK, startResp.status)
+            val draft = agents.lastDraft ?: error("expected draft")
+            assertEquals(listOf(shipPr), draft.skills)
+            assertFalse(draft.attachAndyMcp)
+
+            val loopResp = client.post("http://127.0.0.1:$port/api/chats/start") {
+                header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                setBody("""{"prompt":"/andy-loop watch ci","agent":"Codex","projectId":"demo"}""")
+            }
+            assertEquals(HttpStatusCode.OK, loopResp.status)
+            val loopDraft = agents.lastDraft ?: error("expected loop draft")
+            assertEquals(listOf(loop), loopDraft.skills)
+            assertTrue(loopDraft.attachAndyMcp)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun replyAttachesReferencedSkills() = runBlocking {
+        val shipPr = AgentSkill("gh-ship-pr", "Ship a PR", "/Users/test/.agents/skills/gh-ship-pr/SKILL.md")
+        agents.setSkills(listOf(shipPr))
+        val client = HttpClient(CIO)
+        try {
+            val response = client.post("http://127.0.0.1:$port/api/chats/acp-1/reply") {
+                header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                setBody("""{"message":"/gh-ship-pr check checks"}""")
+            }
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(listOf(shipPr), agents.lastResumeSkills)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun websocketStaysOpenAfterTerminalStatus() = runBlocking {
         val client = HttpClient(CIO) { install(WebSockets) }
         try {
@@ -953,10 +1025,18 @@ class WebChatHttpServerTest {
         private val slash = MutableStateFlow(
             listOf(AgentSlashCommand("review", "provider review command")),
         )
+        private val skillsFlow = MutableStateFlow<List<AgentSkill>>(emptyList())
+        var lastSkillsRequest: Pair<AgentKind, String?>? = null
+        var lastDraft: AgentTaskDraft? = null
+        var lastResumeSkills: List<AgentSkill> = emptyList()
         private val _providerModels = MutableStateFlow<Map<AgentKind, List<AgentModelOption>>>(emptyMap())
         override val providerModels = _providerModels
         private val _providerDefaults = MutableStateFlow<Map<AgentKind, AgentProviderDefaults>>(emptyMap())
         override val providerDefaults = _providerDefaults
+
+        fun setSkills(skills: List<AgentSkill>) {
+            skillsFlow.value = skills
+        }
 
         fun setProviderModels(models: Pair<AgentKind, List<AgentModelOption>>) {
             _providerModels.value = mapOf(models)
@@ -968,6 +1048,14 @@ class WebChatHttpServerTest {
 
         override fun events(taskId: String) =
             eventFlows.getOrPut(taskId) { MutableStateFlow(emptyList()) }
+
+        override fun skills(agent: AgentKind, directory: String?): StateFlow<List<AgentSkill>> {
+            lastSkillsRequest = agent to directory
+            return skillsFlow
+        }
+
+        override suspend fun loadSkills(agent: AgentKind, directory: String?): List<AgentSkill> =
+            skills(agent, directory).value
 
         override fun slashCommands(agent: AgentKind, directory: String?) = slash
 
@@ -1034,6 +1122,19 @@ class WebChatHttpServerTest {
         }
 
         var lastResume: Pair<String, String>? = null
+        override suspend fun resumePrepared(
+            taskId: String,
+            followUp: String,
+            imagePaths: List<String>,
+            skills: List<AgentSkill>,
+            contextBundleIds: List<String>,
+            provenance: app.andy.model.AgentContextualProvenance?,
+            attachments: List<app.andy.model.AgentAttachment>,
+        ): Result<Unit> {
+            resume(taskId, followUp, imagePaths, skills, contextBundleIds, provenance, attachments)
+            return Result.success(Unit)
+        }
+
         override fun resume(
             taskId: String,
             followUp: String,
@@ -1044,6 +1145,7 @@ class WebChatHttpServerTest {
         attachments: List<app.andy.model.AgentAttachment>,
         ) {
             lastResume = taskId to followUp
+            lastResumeSkills = skills
             _tasks.value = _tasks.value.map { task ->
                 if (task.id == taskId) {
                     task.copy(status = AgentStatus.Working, planMode = false)
@@ -1060,7 +1162,26 @@ class WebChatHttpServerTest {
         }
 
         override suspend fun createAndStart(draft: AgentTaskDraft): AgentTask {
-            error("not used in this test")
+            lastDraft = draft
+            val started = AgentTask(
+                id = "started-${_tasks.value.size + 1}",
+                title = draft.title,
+                prompt = draft.prompt,
+                agent = draft.agent,
+                localRuntime = draft.localRuntime,
+                projectId = draft.projectId,
+                cwd = draft.directory,
+                originDir = draft.directory,
+                attachAndyMcp = draft.attachAndyMcp,
+                autonomy = draft.autonomy,
+                model = draft.model,
+                skills = draft.skills,
+                status = AgentStatus.Working,
+                lane = AgentLaneKind.Acp,
+                createdAtMillis = 10,
+            )
+            _tasks.value = _tasks.value + started
+            return started
         }
     }
 }

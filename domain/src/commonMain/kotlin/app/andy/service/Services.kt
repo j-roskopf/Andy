@@ -678,6 +678,13 @@ interface AgentRunService {
      */
     fun skills(agent: AgentKind, directory: String?): StateFlow<List<AgentSkill>>
     /**
+     * Suspends until skills for [agent] in [directory] are discovered and returns them.
+     * Callers serving one-shot requests (such as Network Access HTTP routes) should use this
+     * instead of reading [skills].value directly so cold caches never return an empty list.
+     */
+    suspend fun loadSkills(agent: AgentKind, directory: String?): List<AgentSkill> =
+        skills(agent, directory).value
+    /**
      * Slash commands advertised by the provider for [agent] in [directory]. Populated from
      * live ACP sessions and refreshed on demand via a lightweight ACP probe.
      */

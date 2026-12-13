@@ -830,6 +830,23 @@ class McpAgentRunClient(
         return flow
     }
 
+    override suspend fun loadSkills(agent: AgentKind, directory: String?): List<AgentSkill> {
+        val probes = sshProbes
+        val normalizedDirectory = normalizeProbeDirectory(directory)
+        val skillScope = SkillScope(agent, normalizedDirectory)
+        val flow = skillFlows.computeIfAbsent(skillScope) { MutableStateFlow(emptyList()) }
+        loadedSkillScopes.add(skillScope)
+        val discovered = withContext(Dispatchers.IO) {
+            if (probes != null) {
+                runCatching { probes.discoverSkills(agent, normalizedDirectory) }.getOrDefault(emptyList())
+            } else {
+                discoverAgentSkills(agent, normalizedDirectory)
+            }
+        }
+        flow.value = discovered
+        return discovered
+    }
+
     override fun knownSkillNames(directory: String?): StateFlow<Set<String>> {
         val probes = sshProbes
         val normalizedDirectory = normalizeProbeDirectory(directory)

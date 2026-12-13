@@ -567,11 +567,12 @@
     return [];
   }
 
-  async function fetchSlashCommands(agent, directory) {
+  async function fetchSlashCommands(agent, directory, projectId) {
     if (!agent) return [];
     try {
       const qs = new URLSearchParams({ agent });
       if (directory) qs.set("directory", directory);
+      if (projectId) qs.set("projectId", projectId);
       const list = await api(`/api/slash-commands?${qs}`);
       return Array.isArray(list) ? list : [];
     } catch (_) {
@@ -581,7 +582,7 @@
 
   async function refreshSlashCommandsForChat() {
     if (!chatMeta) return;
-    slashCommands = await fetchSlashCommands(chatMeta.agent || "", "");
+    slashCommands = await fetchSlashCommands(chatMeta.agent || "", "", chatMeta.projectId || "");
     const fromEvents = commandsFromEvents(events);
     if (fromEvents.length) {
       const seen = new Set(slashCommands.map((c) => c.name.toLowerCase()));
@@ -596,7 +597,8 @@
 
   async function refreshSlashCommandsForNew() {
     const agent = $("new-agent").value;
-    slashCommands = await fetchSlashCommands(agent, "");
+    const projectId = $("new-project")?.value?.trim() || "";
+    slashCommands = await fetchSlashCommands(agent, "", projectId);
   }
 
   function connectSocket(id) {
@@ -1372,12 +1374,22 @@
   }
 
   function matchingSlashCommands(query) {
-    const q = (query || "").toLowerCase();
-    return slashCommands.filter((cmd) => {
-      const name = (cmd.name || "").toLowerCase();
-      const desc = (cmd.description || "").toLowerCase();
-      return !q || name.includes(q) || desc.includes(q);
-    }).slice(0, 12);
+    const q = (query || "").trim().toLowerCase();
+    if (!q) return slashCommands;
+    return slashCommands
+      .map((cmd, index) => {
+        const name = (cmd.name || "").toLowerCase();
+        const desc = (cmd.description || "").toLowerCase();
+        let rank = -1;
+        if (name === q) rank = 0;
+        else if (name.startsWith(q)) rank = 1;
+        else if (name.includes(q)) rank = 2;
+        else if (desc.includes(q)) rank = 3;
+        return rank >= 0 ? { rank, index, cmd } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map((entry) => entry.cmd);
   }
 
   function hideSlashMenu() {

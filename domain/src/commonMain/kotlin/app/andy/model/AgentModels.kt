@@ -1042,6 +1042,26 @@ fun composerSkillsForSlashMenu(
 internal fun String.normalizedComposerSlashName(): String =
     trim().trimStart('/', '$').lowercase()
 
+/** True when [this] references `/skillName` as a standalone slash token. */
+fun String.referencesSkillToken(skillName: String): Boolean =
+    Regex("(?:^|\\s)/${Regex.escape(skillName)}(?=\\s|$)").containsMatchIn(this)
+
+/** Returns skills from [availableSkills] that are referenced as `/name` tokens in [text]. */
+fun selectReferencedSkills(text: String, availableSkills: List<AgentSkill>): List<AgentSkill> {
+    if (text.isBlank() || availableSkills.isEmpty()) return emptyList()
+    return availableSkills.filter { skill -> text.referencesSkillToken(skill.name) }
+}
+
+/** User-invocable Andy orchestration skills that require Andy MCP attach on new-task submit. */
+fun isAndyOrchestrationSkillName(name: String): Boolean =
+    name.lowercase() in setOf(
+        "andy-handoff",
+        "andy-loop",
+        "andy-advisor",
+        "andy-committee",
+        "andy-swarm",
+    )
+
 enum class AgentGoalCommandAction { Set, Clear }
 
 data class AgentGoalCommand(

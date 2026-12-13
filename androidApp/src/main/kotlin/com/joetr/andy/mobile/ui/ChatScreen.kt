@@ -105,7 +105,11 @@ fun ChatScreen(
     var transcriptPrefs by remember { mutableStateOf(TranscriptSettingsDto()) }
     var expandedOverrides by remember { mutableStateOf(setOf<String>()) }
     val agentId = chat?.agent.orEmpty()
-    val slashCommands = rememberSlashCommands(client, agentId)
+    val slashCommands = rememberSlashCommands(
+        client = client,
+        agentId = agentId,
+        projectId = chat?.projectId?.takeIf { it.isNotBlank() },
+    )
     val slashToken = remember(draft) { findActiveSlashToken(draft) }
     val hasPendingPlanEntries = remember(events) { events.latestPlanHasPendingEntries() }
     val awaitingPlan = chat?.awaitingPlanConfirmation(hasPendingPlanEntries) == true

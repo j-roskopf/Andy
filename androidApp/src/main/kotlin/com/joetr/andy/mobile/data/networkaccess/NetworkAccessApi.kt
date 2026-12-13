@@ -149,11 +149,22 @@ class NetworkAccessClient(
         return json.decodeFromJsonElement(ModelsResponse.serializer(), element)
     }
 
-    suspend fun listSlashCommands(agent: String, directory: String? = null): List<SlashCommandDto> {
+    suspend fun listSlashCommands(
+        agent: String,
+        directory: String? = null,
+        projectId: String? = null,
+        runtime: String? = null,
+    ): List<SlashCommandDto> {
         val query = buildString {
             append("/api/slash-commands?agent=${agent.encodeURL()}")
             if (!directory.isNullOrBlank()) {
                 append("&directory=${directory.encodeURL()}")
+            }
+            if (!projectId.isNullOrBlank()) {
+                append("&projectId=${projectId.encodeURL()}")
+            }
+            if (!runtime.isNullOrBlank()) {
+                append("&runtime=${runtime.encodeURL()}")
             }
         }
         return getJson(query).jsonArray.map {
