@@ -3,6 +3,7 @@ package app.andy.ui.live
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -155,9 +156,11 @@ fun MirrorFrameContent(mirror: MirrorEngine, resetKey: Any?, content: @Composabl
     // can actually see the stream. Sessions stay connected either way; only presentation pauses.
     // While main content (e.g. chat) is scrolling, drop the hold so Metal is not fighting Skia.
     val contentScrollBusy = ContentScrollBusyRegistry.anyBusy
+    val mirrorSession by mirror.session.collectAsState()
+    val deviceLocked = mirrorSession?.deviceLocked == true
     // Hide the inline overlay immediately; acquire/release still has a handoff grace that would
-    // leave Metal painting through the first half-second of a scroll gesture.
-    MirrorPresentationVisibilityEffect(visible = !contentScrollBusy, enabled = true)
+    // leave Metal painting through the first half-second of a scroll gesture or after locking.
+    MirrorPresentationVisibilityEffect(visible = !contentScrollBusy && !deviceLocked, enabled = true)
     DisposableEffect(mirror, contentScrollBusy) {
         if (contentScrollBusy) {
             onDispose { }

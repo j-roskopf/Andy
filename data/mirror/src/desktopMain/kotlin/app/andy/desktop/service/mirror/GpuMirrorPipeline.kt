@@ -80,6 +80,11 @@ class GpuMirrorPipeline private constructor(
         GpuMirrorHostRegistry.presentersForDecoder(decoderId).forEach { it.repaint() }
     }
 
+    fun setAllVisible(visible: Boolean) {
+        if (closed) return
+        GpuMirrorHostRegistry.presentersForDecoder(decoderId).forEach { it.setVisible(visible) }
+    }
+
     /**
      * Forces every presenter to re-resolve its parent window and geometry. Used after a device
      * switch, once the previous device's overlay window has closed, so a presenter that briefly
@@ -121,6 +126,7 @@ class GpuMirrorPresenter internal constructor(
     private var geometryUpdateScheduled = false
     private var lastGeometryKey: String? = null
     private var visibleRequested = true
+    internal val isVisibleRequested: Boolean get() = visibleRequested
     /** Last value actually pushed to the hub, so geometry passes skip redundant JNI hops. */
     private var visibleApplied: Boolean? = null
 

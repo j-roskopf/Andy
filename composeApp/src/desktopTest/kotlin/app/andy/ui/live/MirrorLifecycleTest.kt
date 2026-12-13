@@ -3,7 +3,14 @@ package app.andy.ui.live
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
+import app.andy.service.MirrorBackend
+import app.andy.service.MirrorBackendKind
+import app.andy.service.MirrorRendererMode
 import app.andy.ScreenshotServices
 import app.andy.model.AndroidDevice
 import app.andy.model.DeviceConnectionState
@@ -286,6 +293,47 @@ class MirrorLifecycleTest {
             }
 
             assertEquals(0, mirror.disconnectCalls, "A cancelled target effect must not disconnect the new session")
+        }
+    }
+
+    @Test
+    fun lockedDeviceShowsDarkLockOverlayAndHidesItOnUnlock() = withComposeMirrorRenderer {
+        runDesktopComposeUiTestDrainingPriorFailures {
+            val mirror = TrackingMirror()
+            val services = ScreenshotServices.create().copy(mirror = mirror)
+            val unlockedSession = MirrorSession(
+                serial = "device-1",
+                requestedMode = MirrorRendererMode.Legacy,
+                backend = MirrorBackend(MirrorBackendKind.LegacyCpu, "FFmpeg", "Compose"),
+                width = 1080,
+                height = 2400,
+                readyForPresentation = true,
+                deviceLocked = false,
+            )
+            mirror.session.value = unlockedSession
+
+            setContent {
+                AndyTheme {
+                    DeviceLivePanel(services = services, serial = "device-1", device = null)
+                }
+            }
+
+            waitUntil(timeoutMillis = 5_000) { mirror.connectCalls == 1 }
+            onNodeWithText("Device locked").assertDoesNotExist()
+            onNodeWithContentDescription("Device locked").assertDoesNotExist()
+
+            mirror.session.value = unlockedSession.copy(deviceLocked = true)
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Device locked").fetchSemanticsNodes().isNotEmpty()
+            }
+            onNodeWithText("Device locked").assertIsDisplayed()
+            onNodeWithContentDescription("Device locked").assertIsDisplayed()
+
+            mirror.session.value = unlockedSession.copy(deviceLocked = false)
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Device locked").fetchSemanticsNodes().isEmpty()
+            }
+            onNodeWithContentDescription("Device locked").assertDoesNotExist()
         }
     }
 

@@ -558,6 +558,7 @@ fun LiveDevicePane(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
+                            val deviceLocked = mirrorSession?.deviceLocked == true
                             val mirrorLoading = isMirrorSurfaceLoading(serial, frame, mirrorSession, mirrorStatus)
                             // Defer the GPU host until a decoded frame is buffered so the loading overlay stays visible.
                             if (mirroredElsewhere) {
@@ -590,6 +591,8 @@ fun LiveDevicePane(
                                         }
                                     }
                                 }
+                            } else if (deviceLocked) {
+                                MirrorLockedOverlay(cornerRadius = deviceCornerRadius)
                             } else if (serial != null || frame != null) {
                                 val surfaceOverlay = MirrorOverlay(
                                     highlightBounds = highlightBounds,

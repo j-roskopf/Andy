@@ -72,7 +72,8 @@ internal object MirrorPresentationGuard {
     }
 
     private fun refreshNativePresentation() {
-        GpuMirrorHostRegistry.allPresenters().forEach { presenter ->
+        GpuMirrorHostRegistry.attachedPresenters().forEach { presenter ->
+            if (!presenter.isVisibleRequested) return@forEach
             presenter.refreshGeometry()
             presenter.setVisible(true)
             presenter.repaint()

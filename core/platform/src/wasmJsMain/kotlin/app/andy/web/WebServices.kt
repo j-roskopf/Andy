@@ -2,6 +2,7 @@
 
 package app.andy.web
 
+import app.andy.domain.parseAndroidDeviceLocked
 import app.andy.formatDecimal
 import app.andy.currentTimeMillis
 import app.andy.model.*
@@ -630,7 +631,18 @@ private class BrowserMirrorEngine(
             mutableFrames.emit(MirrorFrame(start.width.coerceAtLeast(2), start.height.coerceAtLeast(2), IntArray(0), frameNumber = 1))
             mutableStatus.value = "Connected · ${start.width}×${start.height} · measuring displayed fps · ${start.renderer}"
             scope.launch {
+                var deviceLocked = false
                 while (isActive && generation == token) {
+                    runCatching {
+                        val policy = devices.shell(serial, listOf("dumpsys", "window", "policy"))
+                        val parsed = parseAndroidDeviceLocked(policy.stdout.ifBlank { policy.stderr })
+                        if (parsed != null && parsed != deviceLocked) {
+                            deviceLocked = parsed
+                            session.value?.let { active ->
+                                session.value = active.copy(deviceLocked = deviceLocked)
+                            }
+                        }
+                    }
                     delay(1_000)
                     runCatching {
                         val stats = WebJson.decodeFromString<WebMirrorStatsDto>(webAdbMirrorStats().toString())
@@ -653,6 +665,7 @@ private class BrowserMirrorEngine(
                                     width = stats.width,
                                     height = stats.height,
                                     failureReason = stats.error ?: stats.fallbackReason,
+                                    deviceLocked = deviceLocked,
                                 )
                             }
                             mutableStatus.value = buildString {

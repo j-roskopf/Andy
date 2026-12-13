@@ -1117,6 +1117,8 @@ data class MirrorSession(
     /** A decoded frame is buffered and can be shown as soon as the native surface is revealed. */
     val readyForPresentation: Boolean = false,
     val failureReason: String? = null,
+    /** True when the mirrored device is locked or its screen is off; hide all device pixels. */
+    val deviceLocked: Boolean = false,
 )
 
 sealed interface MirrorInput {

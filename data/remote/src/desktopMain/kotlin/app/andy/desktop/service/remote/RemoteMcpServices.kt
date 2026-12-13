@@ -1,5 +1,6 @@
 package app.andy.desktop.service.remote
 
+import app.andy.domain.parseAndroidDeviceLocked
 import app.andy.model.AndroidActivity
 import app.andy.model.AndroidApp
 import app.andy.model.AndroidAppDetails
@@ -214,14 +215,30 @@ class RemoteMcpMirrorEngine(
         val serial = connectedSerial ?: return
         pollJob = scope.launch(Dispatchers.IO) {
             var lastFpsTick = System.nanoTime()
+            var lastLockCheck = 0L
+            var deviceLocked = false
             var framesThisSecond = 0
             while (isActive && connectedSerial == serial) {
                 if (!_presenting.value) {
                     delay(200)
                     continue
                 }
+                val nowBefore = System.nanoTime()
+                if (lastLockCheck == 0L || nowBefore - lastLockCheck >= 1_000_000_000L) {
+                    lastLockCheck = nowBefore
+                    val policy = runCatching { client.shell(serial, listOf("dumpsys", "window", "policy")) }.getOrNull()
+                    val parsed = policy?.stdout?.ifBlank { policy.stderr }?.let(::parseAndroidDeviceLocked)
+                    if (parsed != null && parsed != deviceLocked) {
+                        deviceLocked = parsed
+                        _session.value = _session.value?.copy(deviceLocked = deviceLocked)
+                    }
+                }
+                if (deviceLocked) {
+                    delay(250)
+                    continue
+                }
                 val png = runCatching { client.callToolImage("screenshot", client.serialArg(serial)) }.getOrNull()
-                if (png != null) {
+                if (png != null && !deviceLocked) {
                     val frame = png.toMirrorFrame(++frameNumber)
                     _frames.tryEmit(frame)
                     _session.value = _session.value?.copy(width = frame.width, height = frame.height)
@@ -234,6 +251,7 @@ class RemoteMcpMirrorEngine(
                         stats = MirrorStats(displayedFps = fps, decodedFps = fps, framesPresented = frameNumber),
                         width = _session.value?.width ?: 0,
                         height = _session.value?.height ?: 0,
+                        deviceLocked = deviceLocked,
                     )
                     framesThisSecond = 0
                     lastFpsTick = now
