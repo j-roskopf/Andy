@@ -642,9 +642,13 @@ class DesktopMirrorEngine(
     ) {
         val changed = deviceLockedState != locked
         deviceLockedState = locked
-        if (locked && changed) {
-            hidePresentationForLock()
-            clearCpuFramePixelsForLock()
+        if (changed) {
+            if (locked) {
+                hidePresentationForLock()
+                clearCpuFramePixelsForLock()
+            } else {
+                restorePresentationAfterLock()
+            }
         }
         val current = session.value
         if (current != null && current.serial == serial) {
@@ -693,6 +697,24 @@ class DesktopMirrorEngine(
             argb = IntArray(pixelCount) { OPAQUE_BLACK_ARGB },
             frameNumber = current.frameNumber + 1,
         )
+    }
+
+    /**
+     * Re-shows the mirror once the device unlocks, but only while a surface still claims
+     * presentation. GPU presenters stay hidden behind a lock overlay; nothing else reveals them
+     * because [MirrorPresentationGuard] now skips presenters that were hidden on purpose.
+     */
+    private fun restorePresentationAfterLock() {
+        if (!presentingState.value) return
+        val pipeline = activeGpuPipeline()
+        if (pipeline != null) {
+            pipeline.showAttachedPresenters()
+            pipeline.refreshAllGeometry()
+            pipeline.repaintAll()
+        } else if (NativeMirrorJni.isMetalInlineOverlayOpen()) {
+            NativeMirrorJni.setInlineOverlayVisible(true)
+            NativeMirrorJni.repaintLatestFrame()
+        }
     }
 
     private fun schedulePowerLockRecheck() {
