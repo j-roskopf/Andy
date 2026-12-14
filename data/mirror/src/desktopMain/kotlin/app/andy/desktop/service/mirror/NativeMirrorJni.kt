@@ -232,9 +232,16 @@ object NativeMirrorJni {
         // Destination switches briefly have zero hosts. Keep VideoToolbox/Metal warm so the next
         // Live/Design/Accessibility surface can rebind, but never leave its heavyweight pixels
         // above the destination that replaced Live. DesktopMirrorEngine.disconnect() still tears
-        // presentation down when the session is truly released.
-        setInlineOverlayVisible(false)
+        // presentation down when the session is truly released. This is a temporary host gap, so
+        // it must not record a hide intent — the next host registration re-shows the overlay.
+        hideInlineOverlayForHostGap()
         lastGeometryKey = null
+    }
+
+    /** Hides the overlay without overwriting the caller's requested visibility. */
+    private fun hideInlineOverlayForHostGap() {
+        if (!loadResult.isSuccess || !metalInlineOverlayOpen) return
+        runCatching { nativeSetMetalInlineOverlayVisible(false) }
     }
 
     /** Sends one parser-bounded Annex-B H.264 access unit to the VideoToolbox/Metal renderer. */
