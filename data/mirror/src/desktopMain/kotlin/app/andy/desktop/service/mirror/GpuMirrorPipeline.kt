@@ -13,6 +13,11 @@ class GpuMirrorPipeline private constructor(
     val decoderId: Long,
 ) : AutoCloseable {
     private var closed = false
+    /**
+     * True while the mirrored device is locked. Attaching overlays must stay hidden so a tab switch
+     * or remount cannot reveal the frozen last frame (or a live frame still feeding the decoder).
+     */
+    @Volatile internal var suppressed = false
 
     fun createPresenter(host: Canvas? = null): GpuMirrorPresenter? {
         if (closed) return null
@@ -80,6 +85,27 @@ class GpuMirrorPipeline private constructor(
         GpuMirrorHostRegistry.presentersForDecoder(decoderId).forEach { it.repaint() }
     }
 
+    fun setAllVisible(visible: Boolean) {
+        if (closed) return
+        suppressed = !visible
+        GpuMirrorHostRegistry.presentersForDecoder(decoderId).forEach { it.setVisible(visible) }
+    }
+
+    /**
+     * Re-shows only the presenters that are still attached to a live canvas after the device
+     * unlocks. Warm/detached presenters stay hidden until their host reattaches.
+     */
+    fun showAttachedPresenters() {
+        if (closed) return
+        suppressed = false
+        GpuMirrorHostRegistry.attachedPresenters()
+            .filter { it.decoderId == decoderId }
+            .forEach { presenter ->
+                presenter.setVisible(true)
+                presenter.repaint()
+            }
+    }
+
     /**
      * Forces every presenter to re-resolve its parent window and geometry. Used after a device
      * switch, once the previous device's overlay window has closed, so a presenter that briefly
@@ -121,6 +147,7 @@ class GpuMirrorPresenter internal constructor(
     private var geometryUpdateScheduled = false
     private var lastGeometryKey: String? = null
     private var visibleRequested = true
+    internal val isVisibleRequested: Boolean get() = visibleRequested
     /** Last value actually pushed to the hub, so geometry passes skip redundant JNI hops. */
     private var visibleApplied: Boolean? = null
 
@@ -144,8 +171,8 @@ class GpuMirrorPresenter internal constructor(
             GpuMirrorJni.resumeAfterDesktopSwitch()
             commitGeometry(host)
             visibleApplied = null
-            visibleRequested = true
-            applyVisible(true)
+            visibleRequested = !pipeline.suppressed
+            applyVisible(visibleRequested)
             GpuMirrorJni.repaintPresenter(presenterId)
         }
         if (SwingUtilities.isEventDispatchThread()) {
@@ -175,8 +202,9 @@ class GpuMirrorPresenter internal constructor(
     }
 
     fun setVisible(visible: Boolean) {
-        visibleRequested = visible
-        applyVisible(visible)
+        val wantVisible = visible && !pipeline.suppressed
+        visibleRequested = wantVisible
+        applyVisible(wantVisible)
         // Do not refresh geometry here. updateGeometry → setFrame flashes the black Canvas
         // under the mouse-transparent Metal overlay (every click looked like a black blink).
         // Occlusion resume and attach/resize paths call updateGeometry explicitly.
@@ -184,6 +212,7 @@ class GpuMirrorPresenter internal constructor(
 
     /** Re-front the Metal overlay without resizing (safe on mouse press / focus). */
     fun bringToFront() {
+        if (pipeline.suppressed) return
         visibleRequested = true
         // Explicit re-front request: always reach the hub, even if visibility never changed.
         visibleApplied = null
@@ -289,11 +318,11 @@ class GpuMirrorPresenter internal constructor(
             attach(host, fillHost)
             return
         }
-        visibleRequested = true
+        visibleRequested = !pipeline.suppressed
         visibleApplied = null
         lastGeometryKey = null
         GpuMirrorJni.resumeAfterDesktopSwitch()
-        applyVisible(true)
+        applyVisible(visibleRequested)
         invalidateGeometry()
         updateGeometry(host)
         repaint()

@@ -136,6 +136,23 @@ class MirrorLoadingTest {
     }
 
     @Test
+    fun notLoadingWhenDeviceIsLocked() {
+        assertFalse(
+            isMirrorSurfaceLoading(
+                serial = "device-1",
+                frame = null,
+                session = MirrorSession(
+                    serial = "device-1",
+                    requestedMode = MirrorRendererMode.Accelerated,
+                    backend = MirrorBackend(MirrorBackendKind.NativeHardware),
+                    deviceLocked = true,
+                ),
+                mirrorStatus = "Starting mirror…",
+            ),
+        )
+    }
+
+    @Test
     fun hasMirrorRenderedUsesSessionDimensionsAndStats() {
         assertTrue(
             hasMirrorRendered(

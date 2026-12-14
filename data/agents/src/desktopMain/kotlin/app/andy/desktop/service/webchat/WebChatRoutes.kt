@@ -16,7 +16,9 @@ import app.andy.model.IMPLEMENT_PLAN_PROMPT
 import app.andy.model.LocalAgentRuntime
 import app.andy.model.ProjectWorkflowStage
 import app.andy.model.acpSupported
+import app.andy.model.composerSkillsForSlashMenu
 import app.andy.model.hasVendorCli
+import app.andy.model.isAndyOrchestrationSkillName
 import app.andy.model.isModelBackend
 import app.andy.model.localModelIdWithoutProviderPrefix
 import app.andy.model.localModelLaunchError
@@ -26,6 +28,8 @@ import app.andy.model.prefixedLocalModelId
 import app.andy.model.providerLoginInstructions
 import app.andy.model.providerLoginOpenedMessage
 import app.andy.model.providerLoginRemoteInstructions
+import app.andy.model.runtimeKind
+import app.andy.model.selectReferencedSkills
 import app.andy.model.WorkspaceState
 import app.andy.service.ActionConfigStore
 import app.andy.service.AgentRunService
@@ -121,6 +125,19 @@ internal fun Application.installWebChatRoutes(
     attention: AttentionHub = AttentionHub(),
     networkAccess: NetworkAccessWebConfig = NetworkAccessWebConfig(),
 ) {
+    suspend fun resolveProjectDirectory(projectId: String?): String? =
+        projectId?.trim()?.takeIf { it.isNotBlank() }?.let { id ->
+            try {
+                projectWorkflows()?.projectContextDir(id)
+            } catch (_: Exception) {
+                null
+            } ?: try {
+                actionConfig()?.load()?.projects?.firstOrNull { it.id == id }?.contextDir
+            } catch (_: Exception) {
+                null
+            }
+        }?.takeIf { it.isNotBlank() }
+
     routing {
         // API first so unknown /api paths never fall through to the SPA index.html default.
         route("/api") {
@@ -358,6 +375,8 @@ internal fun Application.installWebChatRoutes(
                     )
                 val agentName = call.request.queryParameters["agent"].orEmpty().trim()
                 val directory = call.request.queryParameters["directory"]?.trim()?.takeIf { it.isNotBlank() }
+                val projectId = call.request.queryParameters["projectId"]?.trim()?.takeIf { it.isNotBlank() }
+                val chatTaskId = call.request.queryParameters["taskId"]?.trim()?.takeIf { it.isNotBlank() }
                 val agent = AgentKind.entries.firstOrNull {
                     it.name.equals(agentName, ignoreCase = true) ||
                         it.cliName.equals(agentName, ignoreCase = true)
@@ -368,9 +387,27 @@ internal fun Application.installWebChatRoutes(
                         "agent must be ACP-lane (ClaudeCode, Codex, Cursor, OpenCode, Pi, Goose, Ollama, LMStudio, OpenRouter)",
                     )
                 }
-                agents.refreshSlashCommands(agent, directory)
-                val provider = agents.slashCommands(agent, directory).value
-                val merged = mergedComposerSlashCommands(agent, provider)
+                // An existing chat keeps the runtime (and worktree) it was started with, so the
+                // menu must match what the reply route resolves for the same task.
+                val chatTask = chatTaskId?.let { id -> agents.tasks.value.firstOrNull { it.id == id } }
+                val runtime = parseLocalAgentRuntime(call.request.queryParameters["runtime"]?.trim())
+                    ?: chatTask?.localRuntime
+                    ?: if (agent.isModelBackend) {
+                        agents.providerDefaults.value[agent]?.localRuntime ?: LocalAgentRuntime.OpenCode
+                    } else {
+                        null
+                    }
+                val runtimeKind = agent.runtimeKind(runtime)
+                val resolvedDirectory = directory
+                    ?: chatTask?.let { it.worktreePath ?: it.cwd }?.takeIf { it.isNotBlank() }
+                    ?: resolveProjectDirectory(projectId)
+                agents.refreshSlashCommands(runtimeKind, resolvedDirectory)
+                val provider = agents.slashCommands(runtimeKind, resolvedDirectory).value
+                val merged = mergedComposerSlashCommands(runtimeKind, provider)
+                val skills = composerSkillsForSlashMenu(
+                    skills = agents.loadSkills(runtimeKind, resolvedDirectory),
+                    commands = merged,
+                )
                 call.respondText(
                     buildJsonArray {
                         merged.forEach { command ->
@@ -378,6 +415,16 @@ internal fun Application.installWebChatRoutes(
                                 buildJsonObject {
                                     put("name", command.name)
                                     put("description", command.description)
+                                    put("kind", "command")
+                                },
+                            )
+                        }
+                        skills.forEach { skill ->
+                            add(
+                                buildJsonObject {
+                                    put("name", skill.name)
+                                    put("description", skill.description)
+                                    put("kind", "skill")
                                 },
                             )
                         }
@@ -460,7 +507,17 @@ internal fun Application.installWebChatRoutes(
                 // Await attachment materialization/upload so a missing or changed staging file is
                 // reported to the caller, letting the web client keep and retry the draft. The
                 // provider turn itself continues asynchronously.
-                val prepared = agents.resumePrepared(id, message, attachments = attachments)
+                val skillDirectory = task.worktreePath ?: task.cwd
+                val selectedSkills = selectReferencedSkills(
+                    text = message,
+                    availableSkills = agents.loadSkills(task.runtimeKind(), skillDirectory),
+                )
+                val prepared = agents.resumePrepared(
+                    taskId = id,
+                    followUp = message,
+                    skills = selectedSkills,
+                    attachments = attachments,
+                )
                 prepared.exceptionOrNull()?.let { error ->
                     return@post call.respondJsonError(
                         HttpStatusCode.BadRequest,
@@ -838,17 +895,7 @@ internal fun Application.installWebChatRoutes(
                         )
                 }
                 val resolvedDirectory = directory.takeIf { it.isNotBlank() }
-                    ?: projectId?.let { id ->
-                        try {
-                            projectWorkflows()?.projectContextDir(id)
-                        } catch (_: Exception) {
-                            null
-                        } ?: try {
-                            actionConfig()?.load()?.projects?.firstOrNull { it.id == id }?.contextDir
-                        } catch (_: Exception) {
-                            null
-                        }
-                    }?.takeIf { it.isNotBlank() }
+                    ?: resolveProjectDirectory(projectId)
                 val runtime = parseLocalAgentRuntime(body.requiredString("runtime")?.trim())
                     ?: if (agent.isModelBackend) {
                         agents.providerDefaults.value[agent]?.localRuntime ?: LocalAgentRuntime.OpenCode
@@ -858,6 +905,10 @@ internal fun Application.installWebChatRoutes(
                 val model = body.requiredString("model")?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
                     if (agent.isModelBackend) prefixedLocalModelId(agent, raw) else raw
                 }
+                val selectedSkills = selectReferencedSkills(
+                    text = prompt,
+                    availableSkills = agents.loadSkills(agent.runtimeKind(runtime), resolvedDirectory),
+                )
                 val draft = AgentTaskDraft(
                         title = title?.takeIf { it.isNotBlank() }
                             ?: prompt.take(48).ifBlank { attachments.firstOrNull()?.displayName.orEmpty() },
@@ -866,8 +917,10 @@ internal fun Application.installWebChatRoutes(
                         localRuntime = runtime,
                         projectId = projectId,
                         directory = resolvedDirectory,
+                        attachAndyMcp = selectedSkills.any { isAndyOrchestrationSkillName(it.name) },
                         autonomy = autonomy,
                         model = model,
+                        skills = selectedSkills,
                         attachments = attachments,
                     )
                 draft.localModelLaunchError()?.let { message ->

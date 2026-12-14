@@ -10,6 +10,7 @@ import app.andy.desktop.service.emulator.EmulatorGrpcClient
 import app.andy.desktop.service.emulator.EmulatorMappedFramebuffer
 import app.andy.desktop.service.emulator.emulatorGrpcDiscoveryFor
 import app.andy.domain.isEmulatorSerial
+import app.andy.domain.parseAndroidDeviceLocked
 import app.andy.domain.parseWmUserRotation
 import app.andy.desktop.service.emulator.readEmulatorGrpcToken
 import app.andy.model.DeviceConnectionState
@@ -33,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bytedeco.ffmpeg.avcodec.AVCodecContext
 import org.bytedeco.ffmpeg.avcodec.AVPacket
 import org.bytedeco.ffmpeg.avutil.AVFrame
@@ -84,6 +87,12 @@ private const val SCRCPY_SOCKET_CONNECT_RETRY_MILLIS = 100L
 private const val MIRROR_RELEASE_GRACE_MILLIS = 500L
 /** ~4 fps of CPU frames while no surface presents, matching bug capture's sparse ARGB sampler. */
 private const val PAUSED_CPU_FRAME_INTERVAL_NANOS = 250_000_000L
+private const val LOCK_STATE_POLL_MILLIS = 500L
+private const val REMOTE_LOCK_STATE_POLL_MILLIS = 1_000L
+private const val LOCK_STATE_IDLE_POLL_MILLIS = 200L
+private const val LOCK_STATE_POWER_RECHECK_MILLIS = 150L
+private const val ANDROID_KEYCODE_POWER = 26
+private const val OPAQUE_BLACK_ARGB = 0xff000000.toInt()
 
 data class EmulatorDisplaySize(val width: Int, val height: Int)
 private data class LockedEmulatorRotation(val quarterTurn: Int, val landscape: Boolean)
@@ -257,6 +266,8 @@ class DesktopMirrorEngine(
      * already rewrites commands it executes; this covers the one process we spawn directly.
      */
     private val rewriteAdbCommand: (List<String>) -> List<String> = { it },
+    /** Optional override for lock-state polling cadence (used by deterministic tests). */
+    private val lockStatePollMillis: Long? = null,
 ) : MirrorEngine {
     override val session = MutableStateFlow<MirrorSession?>(null)
     override val frames = MutableStateFlow(MirrorFrame(1, 1, intArrayOf(0xff000000.toInt())))
@@ -286,6 +297,7 @@ class DesktopMirrorEngine(
         gpuPipelineKey = null
     }
     private var videoJob: Job? = null
+    private var lockMonitorJob: Job? = null
     private var videoProcess: Process? = null
     private var controlSocket: Socket? = null
     private var controlOutput: BufferedOutputStream? = null
@@ -306,6 +318,8 @@ class DesktopMirrorEngine(
     private val presentingState = MutableStateFlow(true)
     override val presenting: StateFlow<Boolean> = presentingState
     @Volatile private var pendingPause: Job? = null
+    @Volatile private var deviceLockedState = false
+    private val lockProbeTrigger = Channel<Unit>(Channel.CONFLATED)
 
     /**
      * Starts optimistic: a surface that never claims presentation (tests, unported hosts) must
@@ -316,14 +330,18 @@ class DesktopMirrorEngine(
         pendingPause = null
         if (presentationHolders.getAndIncrement() > 0) return
         presentingState.value = true
+        lockProbeTrigger.trySend(Unit)
         // scrcpy and the decoder stayed warm, so the current screen is one repaint away.
-        val pipeline = activeGpuPipeline()
-        if (pipeline != null) {
-            pipeline.refreshAllGeometry()
-            pipeline.repaintAll()
-        } else if (NativeMirrorJni.isMetalInlineOverlayOpen()) {
-            NativeMirrorJni.setInlineOverlayVisible(true)
-            NativeMirrorJni.repaintLatestFrame()
+        // Never reveal native pixels while the mirrored device is locked.
+        if (!deviceLockedState) {
+            val pipeline = activeGpuPipeline()
+            if (pipeline != null) {
+                pipeline.refreshAllGeometry()
+                pipeline.repaintAll()
+            } else if (NativeMirrorJni.isMetalInlineOverlayOpen()) {
+                NativeMirrorJni.setInlineOverlayVisible(true)
+                NativeMirrorJni.repaintLatestFrame()
+            }
         }
     }
 
@@ -352,8 +370,11 @@ class DesktopMirrorEngine(
         if (connectedSerial == serial && videoJob?.isActive == true) {
             // Same config, or warm handoff from another live destination — keep scrcpy running.
             if (connectedConfig == effectiveConfig || handingOff) {
-                rebindPresentationHost(effectiveConfig)
-                activeGpuPipeline()?.repaintAll()
+                lockProbeTrigger.trySend(Unit)
+                if (!deviceLockedState) {
+                    rebindPresentationHost(effectiveConfig)
+                    activeGpuPipeline()?.repaintAll()
+                }
                 return CommandResult.success("Embedded mirror already connected for $serial")
             }
             // Explicit quality/preset change while the session is held — restart.
@@ -362,6 +383,7 @@ class DesktopMirrorEngine(
             tearDownSession()
         }
 
+        deviceLockedState = false
         connectedSerial = serial
         connectedStreamKey = MirrorTarget.id(serial, effectiveConfig.displayId)
         connectedConfig = effectiveConfig
@@ -443,6 +465,7 @@ class DesktopMirrorEngine(
             "Starting scrcpy-server raw H.264 mirror for $serial (${effectiveConfig.maxSize}px, ${effectiveConfig.bitRate / 1_000_000.0} Mbps$remoteNote)",
         )
         startMirrorVideoJob(adb, serial, scrcpyServer, effectiveConfig, useNativeRenderer)
+        startLockStateMonitor(adb, serial, effectiveConfig, useNativeRenderer)
         return CommandResult.success("Embedded mirror starting for $serial")
     }
 
@@ -578,6 +601,131 @@ class DesktopMirrorEngine(
         }
     }
 
+    private fun startLockStateMonitor(
+        adb: String,
+        serial: String,
+        config: MirrorVideoConfig,
+        useNativeRenderer: Boolean,
+    ) {
+        lockMonitorJob?.cancel()
+        lockMonitorJob = engineScope.launch {
+            val pollInterval = (lockStatePollMillis
+                ?: if (forwardBridge != null) REMOTE_LOCK_STATE_POLL_MILLIS else LOCK_STATE_POLL_MILLIS)
+                .coerceAtLeast(10L)
+            var firstPoll = true
+            while (isActive && connectedSerial == serial) {
+                if (!firstPoll && !presentingState.value) {
+                    withTimeoutOrNull(LOCK_STATE_IDLE_POLL_MILLIS) { lockProbeTrigger.receive() }
+                    continue
+                }
+                firstPoll = false
+                val locked = probeDeviceLocked(adb, serial)
+                if (locked != null && connectedSerial == serial) {
+                    updateDeviceLocked(serial, config, useNativeRenderer, locked)
+                }
+                withTimeoutOrNull(pollInterval) { lockProbeTrigger.receive() }
+            }
+        }
+    }
+
+    private suspend fun probeDeviceLocked(adb: String, serial: String): Boolean? {
+        val result = runner.run(listOf(adb, "-s", serial, "shell", "dumpsys", "window", "policy"), timeoutSeconds = 3)
+        if (!result.isSuccess && result.stdout.isBlank()) return null
+        return parseAndroidDeviceLocked(result.stdout.ifBlank { result.stderr })
+    }
+
+    private fun updateDeviceLocked(
+        serial: String,
+        config: MirrorVideoConfig,
+        useNativeRenderer: Boolean,
+        locked: Boolean,
+    ) {
+        val changed = deviceLockedState != locked
+        deviceLockedState = locked
+        if (changed) {
+            if (locked) {
+                hidePresentationForLock()
+                clearCpuFramePixelsForLock()
+            } else {
+                restorePresentationAfterLock()
+            }
+        }
+        val current = session.value
+        if (current != null && current.serial == serial) {
+            if (current.deviceLocked != locked) {
+                session.value = current.copy(deviceLocked = locked)
+            }
+        } else if (locked && connectedSerial == serial) {
+            // Connected to a device that is already locked: scrcpy emits no frames while the screen
+            // is off, so publish a locked session immediately rather than stalling on a spinner.
+            val backend = if (useNativeRenderer) {
+                MirrorBackend(
+                    kind = MirrorBackendKind.NativeHardware,
+                    decoder = nativeGpuDecoderLabel(activeGpuPipeline()?.isHardwareReady() == true),
+                    renderer = nativeGpuRendererLabel(),
+                )
+            } else {
+                MirrorBackend(
+                    kind = MirrorBackendKind.LegacyCpu,
+                    decoder = "FFmpeg software decode",
+                    renderer = "Swing BufferedImage",
+                )
+            }
+            session.value = MirrorSession(
+                serial = serial,
+                requestedMode = config.rendererMode,
+                backend = backend,
+                deviceLocked = true,
+            )
+        }
+    }
+
+    private fun hidePresentationForLock() {
+        val pipeline = activeGpuPipeline()
+        if (pipeline != null) {
+            pipeline.setAllVisible(false)
+        } else if (NativeMirrorJni.isMetalInlineOverlayOpen()) {
+            NativeMirrorJni.setInlineOverlayVisible(false)
+        }
+    }
+
+    private fun clearCpuFramePixelsForLock() {
+        val current = frames.value
+        if (current.argb.isEmpty()) return
+        val pixelCount = (current.width * current.height).coerceAtLeast(1)
+        frames.value = current.copy(
+            argb = IntArray(pixelCount) { OPAQUE_BLACK_ARGB },
+            frameNumber = current.frameNumber + 1,
+        )
+    }
+
+    /**
+     * Re-shows the mirror once the device unlocks, but only while a surface still claims
+     * presentation. GPU presenters stay hidden behind a lock overlay; nothing else reveals them
+     * because [MirrorPresentationGuard] now skips presenters that were hidden on purpose.
+     */
+    private fun restorePresentationAfterLock() {
+        if (!presentingState.value) return
+        val pipeline = activeGpuPipeline()
+        if (pipeline != null) {
+            pipeline.showAttachedPresenters()
+            pipeline.refreshAllGeometry()
+            pipeline.repaintAll()
+        } else if (NativeMirrorJni.isMetalInlineOverlayOpen()) {
+            NativeMirrorJni.setInlineOverlayVisible(true)
+            NativeMirrorJni.repaintLatestFrame()
+        }
+    }
+
+    private fun schedulePowerLockRecheck() {
+        engineScope.launch {
+            delay(LOCK_STATE_POWER_RECHECK_MILLIS)
+            lockProbeTrigger.trySend(Unit)
+            delay(300L)
+            lockProbeTrigger.trySend(Unit)
+        }
+    }
+
     /**
      * Cancels a deferred [disconnect] teardown. Used when this engine is handed to a pop-out pool
      * so a pending grace-period release cannot kill the transferred scrcpy session.
@@ -611,6 +759,7 @@ class DesktopMirrorEngine(
     }
 
     private suspend fun rebindPresentationHost(config: MirrorVideoConfig) {
+        if (deviceLockedState) return
         if (config.rendererMode == MirrorRendererMode.Legacy || activeGpuPipeline() != null) return
         if (!NativeMirrorJni.isEmbeddedPresentationSupported()) return
         val host = awaitNativeHost() ?: return
@@ -626,6 +775,10 @@ class DesktopMirrorEngine(
     }
 
     private suspend fun tearDownSession() {
+        val lockJob = lockMonitorJob
+        lockMonitorJob = null
+        lockJob?.cancel()
+        deviceLockedState = false
         val job = videoJob
         videoJob = null
         job?.cancel()
@@ -670,6 +823,13 @@ class DesktopMirrorEngine(
     }
 
     override suspend fun sendInput(input: MirrorInput): CommandResult {
+        val isPowerToggle = input is MirrorInput.Power || (input is MirrorInput.Key && input.keyCode == ANDROID_KEYCODE_POWER)
+        val result = sendInputInternal(input)
+        if (isPowerToggle) schedulePowerLockRecheck()
+        return result
+    }
+
+    private suspend fun sendInputInternal(input: MirrorInput): CommandResult {
         // Scrcpy control maps 1:1 to stream pixels. Prefer it for touches so a rotated
         // emulator display (logical landscape vs physical panel size) cannot desync gRPC
         // touch scaling from the live frame the user clicked.
@@ -791,6 +951,7 @@ class DesktopMirrorEngine(
                 fallbackReason = fallbackReason,
             ),
             failureReason = fallbackReason,
+            deviceLocked = deviceLockedState,
         )
     }
 
@@ -818,6 +979,7 @@ class DesktopMirrorEngine(
                 decoder = nativeGpuDecoderLabel(activeGpuPipeline()?.isHardwareReady() == true),
                 renderer = nativeGpuRendererLabel(),
             ),
+            deviceLocked = deviceLockedState,
         )
     }
 
@@ -1097,13 +1259,15 @@ class DesktopMirrorEngine(
                     fpsWindowFrame = 0
                     fpsWindowStartedAt = now
                 }
-                publishCpuFrame(MirrorFrame(
-                    width = image.width,
-                    height = image.height,
-                    argb = emulatorRgb888ToArgb(image.width, image.height, rgb),
-                    frameNumber = ++frameNumber,
-                    decodedFps = decodedFps.takeIf { it > 0f },
-                ))
+                if (!deviceLockedState) {
+                    publishCpuFrame(MirrorFrame(
+                        width = image.width,
+                        height = image.height,
+                        argb = emulatorRgb888ToArgb(image.width, image.height, rgb),
+                        frameNumber = ++frameNumber,
+                        decodedFps = decodedFps.takeIf { it > 0f },
+                    ))
+                }
             }
             status.value = "Emulator gRPC video stream ended"
         } catch (cancelled: CancellationException) {
@@ -1543,10 +1707,9 @@ class DesktopMirrorEngine(
         while (true) {
             val receiveResult = avcodec.avcodec_receive_frame(codecContext, frame)
             if (receiveResult < 0) break
-            if (!presentingState.value && !pausedCpuFrameDue()) {
-                // Draining keeps the decoder's reference frames valid for an instant resume; the
-                // scale plus BGRA→ARGB copy below is the expensive part and no surface would read
-                // it.
+            if (deviceLockedState || (!presentingState.value && !pausedCpuFrameDue())) {
+                // Draining keeps the decoder's reference frames valid for an instant resume; skip
+                // scaling and publishing pixels while locked or while no surface is watching.
                 avutil.av_frame_unref(frame)
                 continue
             }

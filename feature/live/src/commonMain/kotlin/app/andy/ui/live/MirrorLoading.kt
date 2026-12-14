@@ -8,16 +8,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.andy.service.MirrorBackendKind
 import app.andy.service.MirrorFrame
 import app.andy.service.MirrorSession
+import app.andy.ui.components.Lucide
+import app.andy.ui.components.LucideIcon
 import app.andy.ui.theme.MonoFont
 import app.andy.ui.theme.Rust
 import app.andy.ui.theme.TextSecondary
@@ -55,6 +60,7 @@ internal fun isMirrorSurfaceLoading(
     mirrorStatus: String,
 ): Boolean {
     if (serial == null) return false
+    if (session?.deviceLocked == true) return false
     if (session?.failureReason != null) return false
     if (hasMirrorRendered(frame, session)) return false
     if (mirrorStatus.equals("Disconnected", ignoreCase = true) && session == null) return true
@@ -82,6 +88,43 @@ internal fun MirrorLoadingOverlay(
         ) {
             Spinner(spinnerSize = SpinnerSize.Xl)
             Text(label, color = TextSecondary, fontFamily = MonoFont, fontSize = 12.sp)
+        }
+    }
+}
+
+/**
+ * Opaque dark screen shown whenever the mirrored Android device is locked or its screen is off.
+ * Rendered in place of [app.andy.MirrorVideoSurface] so no last frame or lock-screen wallpaper
+ * from the device is ever visible.
+ */
+@Composable
+internal fun MirrorLockedOverlay(
+    cornerRadius: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(Color(0xFF0A0A0A)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            LucideIcon(
+                path = Lucide.Lock,
+                tint = TextSecondary,
+                modifier = Modifier.size(36.dp),
+                contentDescription = "Device locked",
+            )
+            Text(
+                "Device locked",
+                color = TextSecondary,
+                fontFamily = MonoFont,
+                fontSize = 12.sp,
+            )
         }
     }
 }

@@ -163,10 +163,14 @@ internal fun liveStreamChips(
     if (width != null && height != null) {
         chips += LiveStreamChip("${width}×${height}")
     }
-    val fps = session?.stats?.displayedFps?.takeIf { it > 0f }
-        ?: frame?.displayedFps?.takeIf { it > 0f }
-    if (fps != null) {
-        chips += LiveStreamChip("${fps.toInt()} fps", LiveStreamChipTone.Active)
+    if (session?.deviceLocked == true) {
+        chips += LiveStreamChip("Locked")
+    } else {
+        val fps = session?.stats?.displayedFps?.takeIf { it > 0f }
+            ?: frame?.displayedFps?.takeIf { it > 0f }
+        if (fps != null) {
+            chips += LiveStreamChip("${fps.toInt()} fps", LiveStreamChipTone.Active)
+        }
     }
     session?.let { active ->
         if (active.backend.decoder != "Unavailable") {

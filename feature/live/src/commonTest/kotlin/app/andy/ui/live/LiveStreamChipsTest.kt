@@ -35,6 +35,28 @@ class LiveStreamChipsTest {
     }
 
     @Test
+    fun lockedSessionShowsLockedChipInsteadOfFps() {
+        val session = MirrorSession(
+            serial = "device-1",
+            requestedMode = MirrorRendererMode.Accelerated,
+            backend = MirrorBackend(
+                kind = MirrorBackendKind.NativeHardware,
+                decoder = "VideoToolbox H.264",
+                renderer = "Metal",
+            ),
+            stats = MirrorStats(displayedFps = 60f),
+            width = 1080,
+            height = 2400,
+            deviceLocked = true,
+        )
+
+        val chips = liveStreamChips(session, frame = null, mirrorStatus = "Connected")
+
+        assertTrue(chips.any { it.label == "Locked" })
+        assertTrue(chips.none { it.label.endsWith("fps") })
+    }
+
+    @Test
     fun fallsBackToStatusWhenNoSession() {
         val chips = liveStreamChips(session = null, frame = MirrorFrame(720, 1280, IntArray(0)), mirrorStatus = "Connecting")
 

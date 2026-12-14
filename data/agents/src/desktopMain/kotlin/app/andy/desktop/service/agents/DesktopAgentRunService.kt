@@ -668,6 +668,16 @@ class DesktopAgentRunService(
         return flow
     }
 
+    override suspend fun loadSkills(agent: AgentKind, directory: String?): List<AgentSkill> {
+        val normalizedDirectory = normalizeSkillDirectory(directory)
+        val skillScope = SkillScope(agent, normalizedDirectory)
+        val flow = skillFlows.computeIfAbsent(skillScope) { MutableStateFlow(emptyList()) }
+        loadedSkillScopes.add(skillScope)
+        val discovered = withContext(Dispatchers.IO) { discoverAgentSkills(agent, normalizedDirectory) }
+        flow.value = discovered
+        return discovered
+    }
+
     override fun knownSkillNames(directory: String?): StateFlow<Set<String>> {
         val normalizedDirectory = directory
             ?.takeIf { it.isNotBlank() }
@@ -1704,8 +1714,12 @@ class DesktopAgentRunService(
         }
         _lastUsedAgent.value = task.agent
         val skillDirectory = task.worktreePath ?: task.cwd
-        val selectedSkills = skills.filter { skill ->
-            this@DesktopAgentRunService.skills(task.runtimeKind(), skillDirectory).value.any { it.path == skill.path }
+        val selectedSkills = if (skills.isEmpty()) {
+            emptyList()
+        } else {
+            val discoveredPaths = loadSkills(task.runtimeKind(), skillDirectory)
+                .mapTo(mutableSetOf()) { it.path }
+            skills.filter { skill -> skill.path in discoveredPaths }
         }
         val materialized = try {
             if (attachments.isNotEmpty()) {

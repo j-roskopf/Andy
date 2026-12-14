@@ -22,6 +22,8 @@ object NativeMirrorJni {
 
     fun ensureLoaded(): Result<Unit> = loadResult
     @Volatile private var metalInlineOverlayOpen = false
+    /** Last visibility a caller asked for; AppKit may separately order the window out. */
+    @Volatile private var metalInlineOverlayVisible = false
     @Volatile private var contentWidth = 0
     @Volatile private var contentHeight = 0
     @Volatile private var geometryHost: Component? = null
@@ -56,6 +58,7 @@ object NativeMirrorJni {
         metalInlineOverlayOpen = opened
         lastGeometryKey = null
         if (opened) {
+            metalInlineOverlayVisible = true
             runCatching { nativeSetMetalInlineOverlayVisible(true) }
             updateMetalLayerGeometry(host)
             repaintLatestFrame()
@@ -72,12 +75,20 @@ object NativeMirrorJni {
      */
     fun setInlineOverlayVisible(visible: Boolean) {
         if (!loadResult.isSuccess || !metalInlineOverlayOpen) return
+        metalInlineOverlayVisible = visible
         runCatching { nativeSetMetalInlineOverlayVisible(visible) }
         if (visible) {
             lastGeometryKey = null
             NativeMirrorHostRegistry.current()?.let(::updateMetalLayerGeometry)
         }
     }
+
+    /**
+     * True when the last caller asked for the inline overlay to be visible. Lets resize/fullscreen
+     * refreshes re-show a surface AppKit hid without fighting a deliberate hide (Compose dialog on
+     * top, or a locked device whose pixels must stay hidden).
+     */
+    fun isInlineOverlayVisibleRequested(): Boolean = metalInlineOverlayVisible
 
     /** Re-submits the last decoded iOS/VideoToolbox frame after Metal geometry changes. */
     fun repaintLatestFrame() {
@@ -221,9 +232,16 @@ object NativeMirrorJni {
         // Destination switches briefly have zero hosts. Keep VideoToolbox/Metal warm so the next
         // Live/Design/Accessibility surface can rebind, but never leave its heavyweight pixels
         // above the destination that replaced Live. DesktopMirrorEngine.disconnect() still tears
-        // presentation down when the session is truly released.
-        setInlineOverlayVisible(false)
+        // presentation down when the session is truly released. This is a temporary host gap, so
+        // it must not record a hide intent — the next host registration re-shows the overlay.
+        hideInlineOverlayForHostGap()
         lastGeometryKey = null
+    }
+
+    /** Hides the overlay without overwriting the caller's requested visibility. */
+    private fun hideInlineOverlayForHostGap() {
+        if (!loadResult.isSuccess || !metalInlineOverlayOpen) return
+        runCatching { nativeSetMetalInlineOverlayVisible(false) }
     }
 
     /** Sends one parser-bounded Annex-B H.264 access unit to the VideoToolbox/Metal renderer. */

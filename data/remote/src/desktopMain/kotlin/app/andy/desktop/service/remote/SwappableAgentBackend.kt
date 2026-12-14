@@ -162,6 +162,8 @@ class SwappableAgentBackend(
     override fun setProviderLane(agent: AgentKind, lane: AgentLaneKind) = runs().setProviderLane(agent, lane)
     override fun skills(agent: AgentKind, directory: String?): StateFlow<List<AgentSkill>> =
         runs().skills(agent, directory)
+    override suspend fun loadSkills(agent: AgentKind, directory: String?): List<AgentSkill> =
+        runs().loadSkills(agent, directory)
     override fun slashCommands(agent: AgentKind, directory: String?): StateFlow<List<AgentSlashCommand>> =
         runs().slashCommands(agent, directory)
     override fun refreshSlashCommands(agent: AgentKind, directory: String?) =
