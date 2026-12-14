@@ -60,6 +60,7 @@ import app.andy.model.LocalAgentRuntime
 import app.andy.model.agentPickerOptions
 import app.andy.model.comboReady
 import app.andy.model.isModelBackend
+import app.andy.model.isAndyOrchestrationSkillName
 import app.andy.model.prefixedLocalModelId
 import app.andy.model.runtimeKind
 import app.andy.model.composerSkillsForSlashMenu
@@ -1382,14 +1383,7 @@ private suspend fun refreshComposerGitState(
 }
 
 /** User-invocable orchestration skills that require Andy MCP attach on new-task submit. */
-fun isOrchestrationSkillName(name: String): Boolean =
-    name.lowercase() in setOf(
-        "andy-handoff",
-        "andy-loop",
-        "andy-advisor",
-        "andy-committee",
-        "andy-swarm",
-    )
+fun isOrchestrationSkillName(name: String): Boolean = isAndyOrchestrationSkillName(name)
 
 /** Returns the attachMcp value after selecting [skillName] in the new-task composer. */
 fun attachMcpAfterSkillSelection(skillName: String, currentAttachMcp: Boolean): Boolean =
