@@ -376,6 +376,7 @@ internal fun Application.installWebChatRoutes(
                 val agentName = call.request.queryParameters["agent"].orEmpty().trim()
                 val directory = call.request.queryParameters["directory"]?.trim()?.takeIf { it.isNotBlank() }
                 val projectId = call.request.queryParameters["projectId"]?.trim()?.takeIf { it.isNotBlank() }
+                val chatTaskId = call.request.queryParameters["taskId"]?.trim()?.takeIf { it.isNotBlank() }
                 val agent = AgentKind.entries.firstOrNull {
                     it.name.equals(agentName, ignoreCase = true) ||
                         it.cliName.equals(agentName, ignoreCase = true)
@@ -386,14 +387,20 @@ internal fun Application.installWebChatRoutes(
                         "agent must be ACP-lane (ClaudeCode, Codex, Cursor, OpenCode, Pi, Goose, Ollama, LMStudio, OpenRouter)",
                     )
                 }
+                // An existing chat keeps the runtime (and worktree) it was started with, so the
+                // menu must match what the reply route resolves for the same task.
+                val chatTask = chatTaskId?.let { id -> agents.tasks.value.firstOrNull { it.id == id } }
                 val runtime = parseLocalAgentRuntime(call.request.queryParameters["runtime"]?.trim())
+                    ?: chatTask?.localRuntime
                     ?: if (agent.isModelBackend) {
                         agents.providerDefaults.value[agent]?.localRuntime ?: LocalAgentRuntime.OpenCode
                     } else {
                         null
                     }
                 val runtimeKind = agent.runtimeKind(runtime)
-                val resolvedDirectory = directory ?: resolveProjectDirectory(projectId)
+                val resolvedDirectory = directory
+                    ?: chatTask?.let { it.worktreePath ?: it.cwd }?.takeIf { it.isNotBlank() }
+                    ?: resolveProjectDirectory(projectId)
                 agents.refreshSlashCommands(runtimeKind, resolvedDirectory)
                 val provider = agents.slashCommands(runtimeKind, resolvedDirectory).value
                 val merged = mergedComposerSlashCommands(runtimeKind, provider)

@@ -18,6 +18,7 @@ import app.andy.model.AgentUserInputOption
 import app.andy.model.AgentUserInputOrigin
 import app.andy.model.AgentUserInputQuestion
 import app.andy.model.AgentUserInputRequest
+import app.andy.model.LocalAgentRuntime
 import app.andy.model.MdnsService
 import app.andy.model.SdkDiscovery
 import app.andy.model.WorkspaceState
@@ -721,10 +722,47 @@ class WebChatHttpServerTest {
     }
 
     @Test
+    fun slashCommandsUseExistingChatRuntimeAndWorktree() = runBlocking {
+        agents.addTask(
+            AgentTask(
+                id = "acp-ollama",
+                title = "Ollama chat",
+                prompt = "hello",
+                agent = AgentKind.Ollama,
+                localRuntime = LocalAgentRuntime.Goose,
+                projectId = "demo",
+                cwd = "/tmp/demo",
+                originDir = "/tmp/demo",
+                worktreePath = "/tmp/demo-worktree",
+                status = AgentStatus.Working,
+                lane = AgentLaneKind.Acp,
+                createdAtMillis = 3,
+            ),
+        )
+        val client = HttpClient(CIO)
+        try {
+            // The chat's saved runtime (Goose) and worktree win over the provider default.
+            val response = client.get(
+                "http://127.0.0.1:$port/api/slash-commands?agent=Ollama&projectId=demo&taskId=acp-ollama",
+            )
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(AgentKind.Goose to "/tmp/demo-worktree", agents.lastSkillsRequest)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun startChatAttachesReferencedSkillsAndOrchestrationMcp() = runBlocking {
         val shipPr = AgentSkill("gh-ship-pr", "Ship a PR", "/Users/test/.agents/skills/gh-ship-pr/SKILL.md")
         val loop = AgentSkill("andy-loop", "Run an agent loop", "/Users/test/.gemini/antigravity-cli/skills/andy-loop/SKILL.md")
-        agents.setSkills(listOf(shipPr, loop))
+        val internal = AgentSkill(
+            "internal-only",
+            "Hidden reference",
+            "/Users/test/.agents/skills/internal/SKILL.md",
+            userInvocable = false,
+        )
+        agents.setSkills(listOf(shipPr, loop, internal))
         val client = HttpClient(CIO)
         try {
             val startResp = client.post("http://127.0.0.1:$port/api/chats/start") {
@@ -744,6 +782,15 @@ class WebChatHttpServerTest {
             val loopDraft = agents.lastDraft ?: error("expected loop draft")
             assertEquals(listOf(loop), loopDraft.skills)
             assertTrue(loopDraft.attachAndyMcp)
+
+            // A typed token for a non user-invocable skill must not attach it.
+            val hiddenResp = client.post("http://127.0.0.1:$port/api/chats/start") {
+                header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                setBody("""{"prompt":"/internal-only explain","agent":"Codex","projectId":"demo"}""")
+            }
+            assertEquals(HttpStatusCode.OK, hiddenResp.status)
+            val hiddenDraft = agents.lastDraft ?: error("expected hidden draft")
+            assertEquals(emptyList(), hiddenDraft.skills)
         } finally {
             client.close()
         }
@@ -1036,6 +1083,10 @@ class WebChatHttpServerTest {
 
         fun setSkills(skills: List<AgentSkill>) {
             skillsFlow.value = skills
+        }
+
+        fun addTask(task: AgentTask) {
+            _tasks.value = _tasks.value + task
         }
 
         fun setProviderModels(models: Pair<AgentKind, List<AgentModelOption>>) {

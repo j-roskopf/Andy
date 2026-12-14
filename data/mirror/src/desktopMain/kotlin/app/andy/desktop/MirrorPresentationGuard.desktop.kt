@@ -80,7 +80,10 @@ internal object MirrorPresentationGuard {
         }
         NativeMirrorHostRegistry.current()?.let { host ->
             NativeMirrorJni.updateMetalLayerGeometry(host)
-            if (NativeMirrorJni.isMetalInlineOverlayOpen()) {
+            // Only re-show what a caller still wants visible: AppKit can order the overlay out
+            // during Space/fullscreen transitions, but Compose dialogs and a locked device hide it
+            // deliberately and must not be overridden by this refresh.
+            if (NativeMirrorJni.isInlineOverlayVisibleRequested() && NativeMirrorJni.isMetalInlineOverlayOpen()) {
                 NativeMirrorJni.setInlineOverlayVisible(true)
                 NativeMirrorJni.repaintLatestFrame()
             }

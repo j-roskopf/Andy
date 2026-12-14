@@ -81,9 +81,10 @@ fun rememberSlashCommands(
     projectDirectory: String? = null,
     projectId: String? = null,
     runtime: String? = null,
+    taskId: String? = null,
 ): List<SlashCommandDto> {
     var commands by remember(agentId) { mutableStateOf<List<SlashCommandDto>>(emptyList()) }
-    LaunchedEffect(agentId, projectDirectory, projectId, runtime) {
+    LaunchedEffect(agentId, projectDirectory, projectId, runtime, taskId) {
         if (agentId.isBlank()) {
             commands = emptyList()
             return@LaunchedEffect
@@ -94,6 +95,7 @@ fun rememberSlashCommands(
                 directory = projectDirectory,
                 projectId = projectId,
                 runtime = runtime,
+                taskId = taskId,
             )
         }.getOrDefault(emptyList())
     }

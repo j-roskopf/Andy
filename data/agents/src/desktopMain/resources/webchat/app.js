@@ -567,12 +567,13 @@
     return [];
   }
 
-  async function fetchSlashCommands(agent, directory, projectId) {
+  async function fetchSlashCommands(agent, directory, projectId, taskId) {
     if (!agent) return [];
     try {
       const qs = new URLSearchParams({ agent });
       if (directory) qs.set("directory", directory);
       if (projectId) qs.set("projectId", projectId);
+      if (taskId) qs.set("taskId", taskId);
       const list = await api(`/api/slash-commands?${qs}`);
       return Array.isArray(list) ? list : [];
     } catch (_) {
@@ -582,7 +583,12 @@
 
   async function refreshSlashCommandsForChat() {
     if (!chatMeta) return;
-    slashCommands = await fetchSlashCommands(chatMeta.agent || "", "", chatMeta.projectId || "");
+    slashCommands = await fetchSlashCommands(
+      chatMeta.agent || "",
+      "",
+      chatMeta.projectId || "",
+      chatMeta.id || "",
+    );
     const fromEvents = commandsFromEvents(events);
     if (fromEvents.length) {
       const seen = new Set(slashCommands.map((c) => c.name.toLowerCase()));

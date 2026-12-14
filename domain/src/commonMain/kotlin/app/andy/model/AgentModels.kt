@@ -1046,10 +1046,12 @@ internal fun String.normalizedComposerSlashName(): String =
 fun String.referencesSkillToken(skillName: String): Boolean =
     Regex("(?:^|\\s)/${Regex.escape(skillName)}(?=\\s|$)").containsMatchIn(this)
 
-/** Returns skills from [availableSkills] that are referenced as `/name` tokens in [text]. */
+/** Returns user-invocable skills from [availableSkills] referenced as `/name` tokens in [text]. */
 fun selectReferencedSkills(text: String, availableSkills: List<AgentSkill>): List<AgentSkill> {
     if (text.isBlank() || availableSkills.isEmpty()) return emptyList()
-    return availableSkills.filter { skill -> text.referencesSkillToken(skill.name) }
+    return availableSkills.filter { skill ->
+        skill.userInvocable && text.referencesSkillToken(skill.name)
+    }
 }
 
 /** User-invocable Andy orchestration skills that require Andy MCP attach on new-task submit. */

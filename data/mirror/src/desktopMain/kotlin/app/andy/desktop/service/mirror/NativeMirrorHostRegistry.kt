@@ -111,8 +111,10 @@ object NativeMirrorHostRegistry {
 
     private fun rebindPresentation(candidate: Canvas) {
         if (!NativeMirrorJni.isMetalInlineOverlayOpen() || candidate !in metalHosts) return
-        NativeMirrorJni.setInlineOverlayVisible(true)
         NativeMirrorJni.updateMetalLayerGeometry(candidate)
+        // Keep the overlay hidden when it was hidden on purpose (Compose dialog, locked device).
+        if (!NativeMirrorJni.isInlineOverlayVisibleRequested()) return
+        NativeMirrorJni.setInlineOverlayVisible(true)
         NativeMirrorJni.repaintLatestFrame()
     }
 }

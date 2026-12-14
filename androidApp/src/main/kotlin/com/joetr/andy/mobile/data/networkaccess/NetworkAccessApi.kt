@@ -154,6 +154,7 @@ class NetworkAccessClient(
         directory: String? = null,
         projectId: String? = null,
         runtime: String? = null,
+        taskId: String? = null,
     ): List<SlashCommandDto> {
         val query = buildString {
             append("/api/slash-commands?agent=${agent.encodeURL()}")
@@ -165,6 +166,9 @@ class NetworkAccessClient(
             }
             if (!runtime.isNullOrBlank()) {
                 append("&runtime=${runtime.encodeURL()}")
+            }
+            if (!taskId.isNullOrBlank()) {
+                append("&taskId=${taskId.encodeURL()}")
             }
         }
         return getJson(query).jsonArray.map {

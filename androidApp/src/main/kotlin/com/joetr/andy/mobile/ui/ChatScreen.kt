@@ -109,6 +109,7 @@ fun ChatScreen(
         client = client,
         agentId = agentId,
         projectId = chat?.projectId?.takeIf { it.isNotBlank() },
+        taskId = chat?.id?.takeIf { it.isNotBlank() },
     )
     val slashToken = remember(draft) { findActiveSlashToken(draft) }
     val hasPendingPlanEntries = remember(events) { events.latestPlanHasPendingEntries() }
