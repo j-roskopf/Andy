@@ -33,7 +33,7 @@ jobs:
 
   desktop-test:
     name: Desktop tests (${{ matrix.os }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.os == 'macos' && vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
     timeout-minutes: 45
     env:
       # Opt-in harnesses that are safe / free to run on every PR.
@@ -53,21 +53,33 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure macOS runner environment
+        if: matrix.os == 'macos'
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
 
       - name: Set up Python (pinned mitmproxy venv / conformance)
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Set up Rust (andy-terminal-engine)
+        if: runner.environment != 'self-hosted'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install Linux desktop dependencies
@@ -86,7 +98,8 @@ jobs:
 
       - name: Install tmux (agent terminal executor)
         if: matrix.os == 'macos'
-        run: brew install tmux || true
+        shell: bash
+        run: ./.github/scripts/ensure-macos-brew-deps.sh tmux
 
       # iOS Simulator "Live" smoke tests (IosSimMirrorDeviceSmokeTest) are intentionally NOT run
       # on CI: driving a real GPU mirror + AWT Robot HID against a headless-ish runner is
@@ -114,14 +127,21 @@ jobs:
 
   desktop-screenshots:
     name: Desktop screenshots (macos)
-    runs-on: macos-latest
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     timeout-minutes: 25
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure macOS runner environment
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
@@ -129,8 +149,11 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Set up Rust (andy-terminal-engine)
+        if: runner.environment != 'self-hosted'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Verify macOS desktop screenshots
@@ -154,7 +177,7 @@ jobs:
 
   assemble:
     name: Desktop assemble (${{ matrix.os }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.os == 'macos' && vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -171,7 +194,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure macOS runner environment
+        if: matrix.os == 'macos'
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
       - name: Set up JDK
+        if: runner.environment != 'self-hosted'
         uses: actions/setup-java@v4
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
@@ -179,8 +210,11 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
 
       - name: Set up Rust (andy-terminal-engine)
+        if: runner.environment != 'self-hosted'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install Linux desktop dependencies
@@ -258,12 +292,16 @@ jobs:
 
   andy-cli:
     name: Andy CLI build + test
-    runs-on: macos-latest
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'j-roskopf' && github.actor == 'j-roskopf' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     timeout-minutes: 15
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Configure macOS runner environment
+        shell: bash
+        run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Build and test Andy Rust CLI
         run: |
