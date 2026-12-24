@@ -5667,10 +5667,11 @@ class DesktopAgentRunService(
             persist()
             return
         }
-        if (run.status != AgentStatus.Done) {
-            val message = run.errorMessage ?: when (run.status) {
-                AgentStatus.Error -> "the app restarted while this workflow stage was active"
-                AgentStatus.Done -> "workflow stage was stopped"
+        if (run.status != AgentStatus.Done || (run.stoppedByUser && typedTask.kind != ProjectTaskKind.Spec)) {
+            val message = run.errorMessage ?: when {
+                run.stoppedByUser -> typedTask.lastError?.takeIf { it.isNotBlank() } ?: "current workflow run was stopped"
+                run.status == AgentStatus.Error -> "the app restarted while this workflow stage was active"
+                run.status == AgentStatus.Done -> "workflow stage was stopped"
                 else -> "workflow stage failed"
             }
             if (typedTask.kind == ProjectTaskKind.Spec) {

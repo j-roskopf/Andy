@@ -969,9 +969,16 @@ class ProjectWorkflowServiceTest {
             await { harness.service.projects.value["project-1"]?.tasks?.firstOrNull { it.id == buildId }?.state == ProjectTaskState.NeedsAttention }
             val run = harness.service.tasks.value.single { it.workflowTaskId == buildId }
             await { harness.service.tasks.value.first { it.id == run.id }.status == AgentStatus.Done }
+            assertStaysAt(
+                expected = ProjectTaskState.NeedsAttention,
+                message = "stopped build must remain in NeedsAttention after reconcile",
+            ) {
+                harness.service.projects.value["project-1"]?.tasks?.firstOrNull { it.id == buildId }?.state
+            }
             val workflow = harness.service.projects.value.getValue("project-1")
             val build = workflow.tasks.first { it.id == buildId }
             val verification = workflow.tasks.first { it.id == build.linkedVerificationTaskId }
+            assertEquals(ProjectTaskState.NeedsAttention, build.state)
             assertTrue(build.paused)
             assertTrue(verification.attempts.isEmpty())
         }
