@@ -13,16 +13,30 @@ env:
 jobs:
   record:
     name: Record macOS baselines
-    runs-on: macos-latest
+    runs-on: ${{ vars.USE_SELF_HOSTED_MACOS == 'true' && fromJSON('["self-hosted", "macOS", "ARM64"]') || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Configure macOS runner environment
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./.github/scripts/setup-macos-runner-env.sh
+
+      - name: Set up JDK
+        if: runner.environment != 'self-hosted'
+        uses: actions/setup-java@v4
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
+
+      - name: Set up Rust (andy-terminal-engine)
+        if: runner.environment != 'self-hosted'
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Record macOS baselines
         run: ./gradlew --rerun-tasks recordRoborazziDesktop --tests 'app.andy.AndyDesktopScreenshotTest'

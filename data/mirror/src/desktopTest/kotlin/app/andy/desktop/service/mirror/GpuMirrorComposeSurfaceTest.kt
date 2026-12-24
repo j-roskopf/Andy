@@ -63,8 +63,10 @@ class GpuMirrorComposeSurfaceTest {
         SwingUtilities.invokeAndWait {
             assertTrue(pipeline.presentSolidBgra(96, 192, blue = 50, green = 120, red = 240))
         }
-        Thread.sleep(120)
-        assertTrue(mirrorHostContainsNonBlackPixels(host), "Live Compose surface stayed black after present")
+        assertTrue(
+            awaitNonBlackPixels(host),
+            "Live Compose surface stayed black after present",
+        )
 
         val loc = host.locationOnScreen
         Robot().apply {
@@ -77,10 +79,9 @@ class GpuMirrorComposeSurfaceTest {
         SwingUtilities.invokeAndWait {
             assertTrue(pipeline.presentSolidBgra(96, 192, blue = 50, green = 120, red = 240))
         }
-        Thread.sleep(100)
 
         assertTrue(
-            mirrorHostContainsNonBlackPixels(host),
+            awaitNonBlackPixels(host),
             "Compose Live surface went black after click — Metal lost z-order to the Canvas",
         )
 
@@ -126,12 +127,20 @@ class GpuMirrorComposeSurfaceTest {
         SwingUtilities.invokeAndWait {
             assertTrue(pipeline.presentSolidBgra(64, 128, blue = 180, green = 60, red = 40))
         }
-        Thread.sleep(120)
-        assertTrue(mirrorHostContainsNonBlackPixels(host), "Single-frame GPU surface stayed black")
+        assertTrue(awaitNonBlackPixels(host), "Single-frame GPU surface stayed black")
 
         SwingUtilities.invokeAndWait {
             GpuMirrorSessions.release(streamKey)
             frame.dispose()
         }
+    }
+
+    private fun awaitNonBlackPixels(host: java.awt.Canvas, timeoutMs: Long = 3_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (mirrorHostContainsNonBlackPixels(host)) return true
+            Thread.sleep(25)
+        }
+        return mirrorHostContainsNonBlackPixels(host)
     }
 }

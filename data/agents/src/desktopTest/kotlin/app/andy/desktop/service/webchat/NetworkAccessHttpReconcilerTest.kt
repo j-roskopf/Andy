@@ -46,6 +46,7 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import java.io.File
+import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -115,17 +116,25 @@ class NetworkAccessHttpReconcilerTest {
                 webPush = WebPushService(workspaceStore, PushSubscriptionStore(File.createTempFile("push", ".json"))),
             )
             mcp.bindAgentServices(agents, UnavailableProjectWorkflowService)
-            assertTrue(mcp.startHttpBlocking(port).isSuccess)
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            var started = mcp.startHttpBlocking(port)
+            var attempt = 1
+            while (!started.isSuccess && attempt < 5) {
+                port = ephemeralPort()
+                workspaceStore.save(workspaceStore.load().copy(mcpServerPort = port))
+                started = mcp.startHttpBlocking(port)
+                attempt++
+            }
+            assertTrue(started.isSuccess, started.stderr)
         }
     }
 
     @AfterTest
     fun tearDown() {
         runBlocking {
-            scope.cancel()
-            mcp.stop()
-            workspaceFile.delete()
+            if (::scope.isInitialized) scope.cancel()
+            if (::mcp.isInitialized) mcp.stop()
+            if (::workspaceFile.isInitialized) workspaceFile.delete()
         }
     }
 
@@ -261,7 +270,8 @@ class NetworkAccessHttpReconcilerTest {
         assertEquals(listOf("127.0.0.1"), mcp.suggestNetworkAccessHosts())
     }
 
-    private fun ephemeralPort(): Int = ServerSocket(0).use { it.localPort }
+    private fun ephemeralPort(): Int =
+        ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { it.localPort }
 
     private object StubDevices : DeviceService {
         override suspend fun discoverSdk() = SdkDiscovery(null, null, null, null, null)

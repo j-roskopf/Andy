@@ -222,12 +222,12 @@ class AgentRetryTest {
                 // Fast-exiting fake agents race the tmux-attach path; run them in-process.
                 terminalMode = AgentTerminalMode.DirectPty,
             )
-            withTimeout(10_000) {
+            withTimeout(harnessTimeoutMillis(15_000, 60_000)) {
                 while (service.cliStatuses.value.none { it.kind == AgentKind.Codex && it.available }) delay(25)
             }
 
             service.retry(task.id)
-            withTimeout(10_000) {
+            withTimeout(harnessTimeoutMillis(15_000, 60_000)) {
                 while (service.tasks.value.single().isActive) delay(25)
             }
 
@@ -700,7 +700,7 @@ class CursorPlanBackfillTest {
                 terminalMode = AgentTerminalMode.DirectPty,
             )
 
-            withTimeout(10_000) {
+            withTimeout(harnessTimeoutMillis(15_000, 60_000)) {
                 while (true) {
                     val saved = store.load()
                     val memoryHasRecoveredPlan =
@@ -794,7 +794,7 @@ class CursorPlanBackfillTest {
                 terminalMode = AgentTerminalMode.DirectPty,
             )
 
-            withTimeout(10_000) {
+            withTimeout(harnessTimeoutMillis(15_000, 60_000)) {
                 while (true) {
                     val saved = store.load()
                     val memoryHasRecoveredPlan =

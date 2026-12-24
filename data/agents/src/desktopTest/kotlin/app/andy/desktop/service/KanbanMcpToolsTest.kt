@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -193,7 +194,7 @@ private suspend fun callTool(
         )
         writer.write("\n")
         writer.flush()
-        reader.readLine()
+        readKanbanJsonRpcResponse(reader, json, expectedId = 1, label = "initialize")
 
         writer.write(buildJsonObject { put("jsonrpc", "2.0"); put("method", "notifications/initialized") }.toString())
         writer.write("\n")
@@ -215,15 +216,30 @@ private suspend fun callTool(
         )
         writer.write("\n")
         writer.flush()
-        val line = reader.readLine() ?: return@withContext true to "no response"
-        val root = json.parseToJsonElement(line).jsonObject
+        val root = readKanbanJsonRpcResponse(reader, json, expectedId = 2, label = name)
         val result = root["result"]?.jsonObject
         val isError = result?.get("isError")?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
             ?: result?.get("isError")?.let { it.toString() == "true" }
             ?: (root["error"] != null)
         val text = result?.get("content")?.toString()
             ?: root["error"]?.toString()
-            ?: line
+            ?: root.toString()
         isError to text
+    }
+}
+
+private fun readKanbanJsonRpcResponse(
+    reader: BufferedReader,
+    json: Json,
+    expectedId: Int,
+    label: String,
+): kotlinx.serialization.json.JsonObject {
+    while (true) {
+        val line = reader.readLine() ?: error("no response for $label (id=$expectedId)")
+        if (line.isBlank()) continue
+        val root = json.parseToJsonElement(line).jsonObject
+        if (root["id"]?.jsonPrimitive?.intOrNull == expectedId) {
+            return root
+        }
     }
 }

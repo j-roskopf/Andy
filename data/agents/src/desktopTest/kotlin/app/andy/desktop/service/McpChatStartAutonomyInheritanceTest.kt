@@ -30,6 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -41,6 +42,7 @@ import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
+import java.util.Collections
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -390,7 +392,7 @@ private suspend fun callTool(
         )
         writer.write("\n")
         writer.flush()
-        reader.readLine()
+        readJsonRpcResponse(reader, json, expectedId = 1, label = "initialize")
 
         writer.write(buildJsonObject { put("jsonrpc", "2.0"); put("method", "notifications/initialized") }.toString())
         writer.write("\n")
@@ -413,17 +415,32 @@ private suspend fun callTool(
         writer.write("\n")
         writer.flush()
 
-        val line = reader.readLine() ?: error("no response for $name")
-        val root = json.parseToJsonElement(line).jsonObject
+        val root = readJsonRpcResponse(reader, json, expectedId = 2, label = name)
         val rpcError = root["error"]?.jsonObject
         if (rpcError != null) {
             return@use true to (rpcError["message"]?.jsonPrimitive?.contentOrNull ?: rpcError.toString())
         }
-        val result = root["result"]?.jsonObject ?: return@use (false to "")
+        val result = root["result"]?.jsonObject ?: error("missing result for $name: $root")
         val content = result["content"]?.jsonArray
         val text = content?.firstOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull.orEmpty()
         val isError = result["isError"]?.jsonPrimitive?.booleanOrNull == true
         isError to text
+    }
+}
+
+private fun readJsonRpcResponse(
+    reader: BufferedReader,
+    json: Json,
+    expectedId: Int,
+    label: String,
+): kotlinx.serialization.json.JsonObject {
+    while (true) {
+        val line = reader.readLine() ?: error("no response for $label (id=$expectedId)")
+        if (line.isBlank()) continue
+        val root = json.parseToJsonElement(line).jsonObject
+        if (root["id"]?.jsonPrimitive?.intOrNull == expectedId) {
+            return root
+        }
     }
 }
 
@@ -432,7 +449,7 @@ private class FakeAutonomyAgentRunService : AgentRunService by UnavailableAgentR
 
     private val _tasks = MutableStateFlow<List<AgentTask>>(emptyList())
     override val tasks: StateFlow<List<AgentTask>> = _tasks
-    val startCalls = mutableListOf<StartCall>()
+    val startCalls: MutableList<StartCall> = Collections.synchronizedList(mutableListOf())
 
     fun seedParent(
         id: String,

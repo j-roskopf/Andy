@@ -101,9 +101,8 @@ class TmuxAndyTest {
                 TmuxAndy.listSessions().any { it == TmuxAndy.sessionName(taskId) },
                 "list-sessions should include ${TmuxAndy.sessionName(taskId)}",
             )
-            // Give the shell a moment to print.
-            Thread.sleep(300)
-            val pane = TmuxAndy.capturePane(taskId, historyLines = 50)
+            // Wait for the shell to print instead of sleeping a fixed window.
+            val pane = awaitPane(taskId, historyLines = 50) { it.contains("andy-tmux-ok") }
             assertTrue(
                 pane.contains("andy-tmux-ok"),
                 "capture-pane missing output: ${pane.take(200)}",
@@ -132,9 +131,9 @@ class TmuxAndyTest {
                     "i=1; while [ \$i -le 200 ]; do printf 'history-line-%03d\\n' \$i; i=\$((i+1)); done; sleep 30",
                 ),
             )
-            Thread.sleep(400)
-
-            val history = TmuxAndy.capturePane(taskId, historyLines = -1)
+            val history = awaitPane(taskId, historyLines = -1) {
+                it.contains("history-line-001") && it.contains("history-line-200")
+            }
             assertTrue(history.contains("history-line-001"), "oldest output missing from tmux history")
             assertTrue(history.contains("history-line-200"), "newest output missing from tmux history")
         } finally {
@@ -175,8 +174,10 @@ class TmuxAndyTest {
 
             val wheel = TmuxWheelInput { bytes -> rust.write(bytes) }
             assertTrue(wheel.onScroll(-1f))
-            Thread.sleep(200)
-            assertTrue(TmuxAndy.isPaneInCopyMode(taskId), "wheel-up should enter tmux copy mode")
+            assertTrue(
+                awaitCondition { TmuxAndy.isPaneInCopyMode(taskId) },
+                "wheel-up should enter tmux copy mode",
+            )
         } finally {
             backend.close()
             TmuxAndy.killSession(taskId)
@@ -271,7 +272,8 @@ class TmuxAndyTest {
                 cwd = System.getProperty("user.dir"),
                 env = emptyMap(),
             )
-            Thread.sleep(300)
+            val initialPane = awaitPane(taskId, historyLines = 20) { it.contains("still-alive") }
+            assertTrue(initialPane.contains("still-alive"), "pane=$initialPane")
             session.setKillOnClose(false)
             session.close()
             assertTrue(TmuxAndy.hasSession(taskId), "detach should leave tmux session running")
@@ -323,7 +325,7 @@ class TmuxAndyTest {
                 argv = listOf("/bin/sh", "-c", "printf 'andy-attach-scrape\\n'; sleep 60"),
             )
             backend.attach()
-            Thread.sleep(400)
+            awaitPane(taskId, historyLines = 50) { it.contains("andy-attach-scrape") }
             backend.releaseViewer()
             assertFalse(backend.isViewerAlive, "viewer should be released")
             assertTrue(backend.isAlive, "tmux session should still be alive")
@@ -350,7 +352,7 @@ class TmuxAndyTest {
                 argv = listOf("/bin/sh", "-c", "printf 'andy-reattach\\n'; sleep 60"),
             )
             backend.attach()
-            Thread.sleep(400)
+            awaitPane(taskId, historyLines = 50) { it.contains("andy-reattach") }
             repeat(4) {
                 backend.releaseViewer()
                 assertFalse(backend.isViewerAlive, "viewer should be released on cycle $it")
@@ -413,12 +415,11 @@ class TmuxAndyTest {
                 ),
             )
             assertTrue(TmuxAndy.hasSession(taskId), "session should exist")
-            Thread.sleep(400)
+            val pane = awaitPane(taskId, historyLines = 50) { it.contains("andy-cwd-ok") }
             assertFalse(
                 TmuxAndy.sessionLooksBroken(taskId),
                 "deleted cwd must not produce a broken pane",
             )
-            val pane = TmuxAndy.capturePane(taskId, historyLines = 50)
             assertFalse(
                 pane.contains("shell-init: error retrieving current directory"),
                 "pane still has shell-init getcwd: ${pane.take(300)}",
@@ -467,12 +468,11 @@ class TmuxAndyTest {
                 cwd = scratch,
                 argv = listOf("/bin/sh", "-c", "pwd; printf 'andy-poison-ok\\n'; sleep 60"),
             )
-            Thread.sleep(400)
+            val pane = awaitPane(taskId, historyLines = 50) { it.contains("andy-poison-ok") }
             assertFalse(
                 TmuxAndy.sessionLooksBroken(taskId),
                 "poisoned server must be recycled before spawn",
             )
-            val pane = TmuxAndy.capturePane(taskId, historyLines = 50)
             assertFalse(
                 pane.contains("shell-init: error retrieving current directory"),
                 "pane still poisoned: ${pane.take(300)}",
@@ -606,4 +606,32 @@ class TmuxAndyTest {
             java.nio.file.Files.getPosixFilePermissions(File.createTempFile("posix-probe", null).toPath())
             true
         }.getOrDefault(false)
+
+    private fun awaitPane(
+        taskId: String,
+        historyLines: Int,
+        timeoutMs: Long = 10_000,
+        predicate: (String) -> Boolean,
+    ): String {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last = ""
+        while (System.currentTimeMillis() < deadline) {
+            last = TmuxAndy.capturePane(taskId, historyLines = historyLines)
+            if (predicate(last)) return last
+            Thread.sleep(25)
+        }
+        return TmuxAndy.capturePane(taskId, historyLines = historyLines)
+    }
+
+    private fun awaitCondition(
+        timeoutMs: Long = 10_000,
+        predicate: () -> Boolean,
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (predicate()) return true
+            Thread.sleep(25)
+        }
+        return predicate()
+    }
 }

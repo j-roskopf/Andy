@@ -428,7 +428,12 @@ class McpChatSubscribeTest {
         )
         writer.write("\n")
         writer.flush()
-        reader.readLine()
+        while (true) {
+            val line = reader.readLine() ?: error("socket closed before initialize response")
+            if (line.isBlank()) continue
+            val root = json.parseToJsonElement(line).jsonObject
+            if (root["id"]?.jsonPrimitive?.contentOrNull == "1") break
+        }
         writer.write(buildJsonObject { put("jsonrpc", "2.0"); put("method", "notifications/initialized") }.toString())
         writer.write("\n")
         writer.flush()

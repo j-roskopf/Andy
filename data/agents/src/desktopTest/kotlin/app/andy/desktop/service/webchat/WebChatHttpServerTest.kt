@@ -65,6 +65,7 @@ import io.ktor.http.contentType
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import java.io.File
+import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -127,7 +128,13 @@ class WebChatHttpServerTest {
             )
             mcp.bindAgentServices(agents, UnavailableProjectWorkflowService)
             port = ephemeralPort()
-            val result = mcp.startHttpBlocking(port)
+            var result = mcp.startHttpBlocking(port)
+            var attempt = 1
+            while (!result.isSuccess && attempt < 5) {
+                port = ephemeralPort()
+                result = mcp.startHttpBlocking(port)
+                attempt++
+            }
             assertTrue(result.isSuccess, result.stderr)
         }
     }
@@ -135,8 +142,8 @@ class WebChatHttpServerTest {
     @AfterTest
     fun tearDown() {
         runBlocking {
-            mcp.stop()
-            workspaceFile.delete()
+            if (::mcp.isInitialized) mcp.stop()
+            if (::workspaceFile.isInitialized) workspaceFile.delete()
         }
     }
 
@@ -1006,7 +1013,7 @@ class WebChatHttpServerTest {
     }
 
     private fun ephemeralPort(): Int =
-        ServerSocket(0).use { it.localPort }
+        ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")).use { it.localPort }
 
     private object StubDevices : DeviceService {
         override suspend fun discoverSdk() = SdkDiscovery(null, null, null, null, null)
