@@ -1760,6 +1760,17 @@ class DesktopAgentRunService(
             val raw = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments).prompt
             val acpFollowUp = chatAttachments.spilloverPromptIfNeeded(taskId, task.cwd, raw)
             if (stoppedSince(taskId, stopEpoch)) return
+            updateTask(taskId) {
+                it.copy(
+                    status = AgentStatus.Working,
+                    exitCode = null,
+                    errorMessage = null,
+                    finishedAtMillis = null,
+                    unread = false,
+                    stoppedByUser = false,
+                    latestPrompt = followUp.trim().ifBlank { it.latestPrompt },
+                )
+            }
             appendEvents(
                 taskId,
                 listOf(
@@ -1772,17 +1783,6 @@ class DesktopAgentRunService(
                     ),
                 ),
             )
-            updateTask(taskId) {
-                it.copy(
-                    status = AgentStatus.Working,
-                    exitCode = null,
-                    errorMessage = null,
-                    finishedAtMillis = null,
-                    unread = false,
-                    stoppedByUser = false,
-                    latestPrompt = followUp.trim().ifBlank { it.latestPrompt },
-                )
-            }
             // PlanReady "Implement" flips plan mode then resumes; wait for setMode first.
             acpPlanModeSyncJobs.remove(taskId)?.join()
             if (stoppedSince(taskId, stopEpoch)) return
@@ -1835,7 +1835,6 @@ class DesktopAgentRunService(
         if (terminals.isAlive(taskId)) {
             if (stoppedSince(taskId, stopEpoch)) return
             val now = System.currentTimeMillis()
-            appendEvents(taskId, listOf(AgentEvent.UserMessage(now, followUp, selectedSkills, imagePaths, attachments)))
             updateTask(taskId) {
                 it.copy(
                     status = AgentStatus.Working,
@@ -1846,6 +1845,7 @@ class DesktopAgentRunService(
                     stoppedByUser = false,
                 )
             }
+            appendEvents(taskId, listOf(AgentEvent.UserMessage(now, followUp, selectedSkills, imagePaths, attachments)))
             val liveText = task.followUpPromptForLiveTerminal(followUp, imagePaths, selectedSkills, attachments)
             // A tmux session can outlive the app that spawned it. Mount a viewer before
             // typing so a chat resumed from read-only replay comes back interactive.
@@ -1887,7 +1887,6 @@ class DesktopAgentRunService(
 
         if (stoppedSince(taskId, stopEpoch)) return
         val now = System.currentTimeMillis()
-        appendEvents(taskId, listOf(AgentEvent.UserMessage(now, followUp, selectedSkills, imagePaths, attachments)))
         val resolvedCwd = AgentScratchWorkspace.resolveCwd(taskForResume.cwd)
         val queued = taskForResume.copy(
             cwd = resolvedCwd,
@@ -1898,7 +1897,10 @@ class DesktopAgentRunService(
             finishedAtMillis = null,
             unread = false,
         )
+        // Publish launching status before appending UserMessage so observers never see
+        // the previous turn's Done status alongside the new turn's UserMessage.
         upsertTask(queued)
+        appendEvents(taskId, listOf(AgentEvent.UserMessage(now, followUp, selectedSkills, imagePaths, attachments)))
         persist()
         val evidenceSuffix = materializeTaskEvidence(taskId, contextBundleIds)
         val enrichedFollowUp = followUpForCli + evidenceSuffix
@@ -3974,8 +3976,12 @@ class DesktopAgentRunService(
                 },
             )
         }
-        if (task.isActive) {
-            withContext(Dispatchers.IO) { stopNow(taskId) }
+        if (task.isActive || task.status == null || isLaunchInProgress(taskId)) {
+            bumpUserStopEpoch(taskId)
+            withContext(Dispatchers.IO) {
+                stopNow(taskId)
+                terminals.stop(taskId)
+            }
         }
         handles.remove(taskId)
         terminals.clear(taskId)
@@ -7091,7 +7097,15 @@ class DesktopAgentRunService(
         }
         previousTaskStatuses.remove(taskId)
         if (status == AgentStatus.Done && queuedFollowUp != null && !stoppedByUser) {
-            updateTask(taskId) { current -> current.copy(queuedFollowUps = current.queuedFollowUps.drop(1)) }
+            // Transition out of Done atomically as we dequeue the follow-up so observers
+            // never see a false idle (Done + empty queue) state before resume launches.
+            updateTask(taskId) { current ->
+                current.copy(
+                    queuedFollowUps = current.queuedFollowUps.drop(1),
+                    status = null,
+                    finishedAtMillis = null,
+                )
+            }
             resume(
                 taskId,
                 queuedFollowUp.text,
