@@ -23,10 +23,11 @@ Routing is controlled by the repository variable `USE_SELF_HOSTED_MACOS`:
 
 1. Create a dedicated runner directory (keep it separate from any other repo's runner directory, e.g. `~/Github/actions-runner-andy`).
 2. Register a repository runner in **GitHub -> Settings -> Actions -> Runners -> New self-hosted runner** (macOS ARM64), keeping the default `self-hosted`, `macOS`, `ARM64` labels.
-3. Install and start the runner as a **user LaunchAgent** (not a root LaunchDaemon) so jobs have access to Keychain:
+3. Install the runner as a **user LaunchAgent** (not a root LaunchDaemon), disable `SessionCreate` so the agent stays attached to your logged-in Aqua GUI session (required for WindowServer access in `desktopTest`, `data/mirror` Swing/Metal JAWT tests, and `verifyRoborazziDesktop`), and start it:
 
    ```sh
    ./svc.sh install
+   plutil -replace SessionCreate -bool false ~/Library/LaunchAgents/actions.runner.j-roskopf-Andy.*.plist
    ./svc.sh start
    ```
 

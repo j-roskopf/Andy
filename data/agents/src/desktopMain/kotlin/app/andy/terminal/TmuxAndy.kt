@@ -332,8 +332,11 @@ object TmuxAndy {
     private fun sessionLooksBrokenSoon(taskId: String, timeoutMs: Long = 2500): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (sessionLooksBroken(taskId)) return true
+            if (!hasSession(taskId)) return false
+            // Capture once per iteration so a broken banner arriving between two captures
+            // cannot trip `isNotBlank()` and return false before `paneContentLooksBroken`.
             val content = capturePane(taskId, historyLines = 0, escapes = false)
+            if (paneContentLooksBroken(content)) return true
             if (content.isNotBlank()) return false
             Thread.sleep(40)
         }
