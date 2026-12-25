@@ -963,7 +963,7 @@ internal fun ShellDockDrawer(
                     label = liveLabel ?: tab.title ?: when (tab.kind) {
                         DockTabKind.Live -> "Live"
                         DockTabKind.Logs -> "Logs"
-                        DockTabKind.Terminal -> dockTerminalWorkspaceLabel(tab, terminalTabs)
+                        DockTabKind.Terminal -> dockTerminalWorkspaceLabel(tab, terminalTabs, running)
                         DockTabKind.Browser ->
                             browserPaneOf(tab.id).title?.takeIf { it.isNotBlank() } ?: "Browser"
                         DockTabKind.Chat -> chatTask?.title?.takeIf { it.isNotBlank() } ?: "Side chat"
@@ -1311,15 +1311,35 @@ internal fun DockIconChromeButton(
     }
 }
 
+private fun RunningAction.terminalLabel(): String {
+    val action = actionName.trim()
+    if (action.isEmpty()) return "Terminal"
+    if (actionId == "terminal") return action
+    val project = projectName.trim()
+    if (project.isEmpty() || projectId == "cli-update") return action
+    if (action.equals(project, ignoreCase = true) || action.startsWith("$project - ", ignoreCase = true)) {
+        return action
+    }
+    return "$project - $action"
+}
+
+private fun terminalLeafTabBaseLabel(tab: DockTab, running: List<RunningAction>): String =
+    tab.title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: tab.runId?.let { id -> running.firstOrNull { it.runId == id } }?.terminalLabel()
+        ?: "Terminal"
+
 internal fun dockTerminalTabLabel(
     tab: DockTab,
     terminalTabs: List<DockTab>,
-    runningAction: RunningAction?,
+    running: List<RunningAction>,
 ): String {
-    val base = runningAction?.actionName ?: "Terminal"
-    if (terminalTabs.size <= 1 || runningAction?.actionId != "terminal") return base
+    val base = terminalLeafTabBaseLabel(tab, running)
     val index = terminalTabs.indexOfFirst { it.id == tab.id }
-    return if (index < 0) base else "$base ${index + 1}"
+    if (index < 0) return base
+    val priorSameBase = terminalTabs
+        .take(index)
+        .count { terminalLeafTabBaseLabel(it, running) == base }
+    return if (priorSameBase == 0) base else "$base ${priorSameBase + 1}"
 }
 
 internal fun dockActionStatusColor(status: ActionRunStatus?): Color = when (status) {
@@ -1331,17 +1351,40 @@ internal fun dockActionStatusColor(status: ActionRunStatus?): Color = when (stat
     null -> Rust
 }
 
-/** Outer-strip label for a top-level terminal workspace tab — "Terminal", "Terminal 2", ... */
-internal fun dockTerminalWorkspaceLabel(tab: DockTab, terminalTabs: List<DockTab>): String {
-    if (terminalTabs.size <= 1) return "Terminal"
+private fun terminalWorkspaceBaseLabel(tab: DockTab, running: List<RunningAction>): String =
+    tab.title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: tab.representativeTerminalTab()?.title?.trim()?.takeIf { it.isNotEmpty() }
+        ?: tab.representativeRunningAction(running)?.terminalLabel()
+        ?: "Terminal"
+
+/**
+ * Outer-strip label for a top-level terminal workspace tab — uses the representative action's
+ * name when started by an action, falling back to "Terminal", with " 2", " 3", ... only to
+ * disambiguate tabs sharing the same base label.
+ */
+internal fun dockTerminalWorkspaceLabel(
+    tab: DockTab,
+    terminalTabs: List<DockTab>,
+    running: List<RunningAction> = emptyList(),
+): String {
+    val base = terminalWorkspaceBaseLabel(tab, running)
     val index = terminalTabs.indexOfFirst { it.id == tab.id }
-    return if (index <= 0) "Terminal" else "Terminal ${index + 1}"
+    if (index < 0) return base
+    val priorSameBase = terminalTabs
+        .take(index)
+        .count { terminalWorkspaceBaseLabel(it, running) == base }
+    return if (priorSameBase == 0) base else "$base ${priorSameBase + 1}"
 }
 
-/** The run backing whichever leaf/tab last had focus — used for the outer tab's status dot. */
-internal fun DockTab.representativeRunningAction(running: List<RunningAction>): RunningAction? {
+/** The active inner tab of whichever leaf last had focus in this terminal workspace. */
+internal fun DockTab.representativeTerminalTab(): DockTab? {
     val tree = terminalTree ?: return null
     val leaf = focusedTerminalLeafId?.let { tree.findLeaf(it) } ?: tree.flattenLeaves().firstOrNull()
-    val runId = leaf?.activeTab?.runId ?: return null
+    return leaf?.activeTab
+}
+
+/** The run backing whichever leaf/tab last had focus — used for the outer tab's label and status dot. */
+internal fun DockTab.representativeRunningAction(running: List<RunningAction>): RunningAction? {
+    val runId = representativeTerminalTab()?.runId ?: return null
     return running.firstOrNull { it.runId == runId }
 }

@@ -35,6 +35,7 @@ class DesktopActionRunServiceTest {
 
         try {
             assertEquals("Terminal", service.running.value.single().actionName)
+            assertEquals("Project", service.running.value.single().projectName)
             awaitRustTerminal(service, runId)
             service.writeToTerminal(runId, "echo ready\r")
             awaitTerminalText(service, runId, "ready")
@@ -58,6 +59,7 @@ class DesktopActionRunServiceTest {
         )
 
         try {
+            assertEquals("Project", service.running.value.single().projectName)
             awaitRustTerminal(service, runId)
             awaitTerminalText(service, runId, "initial")
             assertEquals(ActionRunStatus.Running, service.running.value.single().status)

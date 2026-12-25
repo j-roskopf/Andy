@@ -313,7 +313,7 @@ private fun TerminalLeafView(
                     val accent = dockActionStatusColor(runningAction?.status)
                     val selected = tab.id == leaf.activeTabId
                     TabBarItem(
-                        label = tab.title ?: dockTerminalTabLabel(tab, terminalTabs, runningAction),
+                        label = tab.title ?: dockTerminalTabLabel(tab, terminalTabs, running),
                         selected = selected,
                         onClick = { callbacks.onSelectTab(topLevelTabId, leaf.id, tab.id) },
                         onRename = { title -> callbacks.onRenameTab(topLevelTabId, tab.id, title) },
