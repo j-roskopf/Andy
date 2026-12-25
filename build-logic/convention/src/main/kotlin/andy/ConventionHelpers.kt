@@ -90,13 +90,25 @@ internal fun Project.configureAndyDesktopTests() {
     // occasionally flaky on slower macOS runners; retrying keeps the signal without silencing
     // genuine failures (a test that only ever fails still fails the build).
     val retryTests = providers.gradleProperty("andyRetryTests").orNull?.toBoolean() == true
+    val desktopTestParallelForks = providers.gradleProperty("andyDesktopTestParallelForks")
+        .map { it.toInt().coerceAtLeast(1) }
+        .getOrElse(1)
     if (retryTests) {
         pluginManager.apply("org.gradle.test-retry")
     }
     tasks.withType<Test>().configureEach {
         if (name == "desktopTest") {
+            maxParallelForks = desktopTestParallelForks
             systemProperty("java.awt.headless", "false")
             jvmArgs("--add-exports=jdk.unsupported.desktop/jdk.swing.interop=ALL-UNNAMED")
+            // Keep desktopTest off the live `tmux -L andy` socket. TmuxAndy further uniquifies
+            // socket names per Gradle test worker (org.gradle.test.worker) so parallel forks do
+            // not interfere with each other.
+            environment("ANDY_TMUX_SOCKET", "andy-test")
+            environment("ANDY_AGENT_LANE", "terminal")
+            // Clear orchestrator-injected env vars so status-hook and cwd-scoped tests stay isolated.
+            environment("ANDY_TASK_ID", "")
+            environment("ANDY_PROJECT_ROOT", "")
             if (retryTests) {
                 extensions.configure<TestRetryTaskExtension> {
                     maxRetries.set(3)

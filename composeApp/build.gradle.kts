@@ -1062,7 +1062,11 @@ tasks.register<Copy>("installAndyCli") {
     group = "distribution"
     description = "Install release andy CLI to ~/.andy/bin/andy"
     dependsOn("buildAndyCli")
-    from(rootProject.layout.projectDirectory.file("cli/andy/target/release/andy"))
+    val cliTargetDir = providers.environmentVariable("CARGO_TARGET_DIR")
+        .map { file(it) }
+        .orElse(rootProject.layout.projectDirectory.dir("cli/andy/target").asFile)
+        .get()
+    from(cliTargetDir.resolve("release/andy"))
     into("${System.getProperty("user.home")}/.andy/bin")
     filePermissions {
         user {

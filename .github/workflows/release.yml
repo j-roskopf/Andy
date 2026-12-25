@@ -148,24 +148,41 @@ jobs:
       - name: Configure macOS runner environment
         if: matrix.target == 'macos-arm64'
         shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./.github/scripts/setup-macos-runner-env.sh
 
       - name: Set up Rust
         if: runner.environment != 'self-hosted'
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust builds (cli)
+        if: runner.environment != 'self-hosted'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: andy-cli
+          workspaces: cli/andy
+
       - name: Build release CLI
         shell: bash
         env:
           ANDY_VERSION: ${{ needs.version.outputs.version }}
-        run: cargo build --release --manifest-path cli/andy/Cargo.toml
+        run: |
+          if [[ -n "${ANDY_CARGO_TARGET_ROOT:-}" ]]; then
+            export CARGO_TARGET_DIR="${ANDY_CARGO_TARGET_ROOT}/andy-cli"
+          fi
+          cargo build --release --manifest-path cli/andy/Cargo.toml
 
       - name: Collect CLI artifact
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-artifacts
-          src="cli/andy/target/release/${BINARY}"
+          target_root="${CARGO_TARGET_DIR:-cli/andy/target}"
+          if [[ -n "${ANDY_CARGO_TARGET_ROOT:-}" ]]; then
+            target_root="${ANDY_CARGO_TARGET_ROOT}/andy-cli"
+          fi
+          src="${target_root}/release/${BINARY}"
           if [[ ! -f "${src}" ]]; then
             echo "::error::Missing CLI binary at ${src}"
             exit 1
@@ -319,6 +336,14 @@ jobs:
       - name: Set up Rust (andy-terminal-engine)
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust builds (native crates)
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-crates
+          workspaces: |
+            native/andy-mermaid
+            native/andy-terminal-engine
+
       - name: Build Linux packages
         run: >
           xvfb-run -a ./gradlew
@@ -403,6 +428,14 @@ jobs:
 
       - name: Set up Rust (andy-terminal-engine)
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds (native crates)
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-crates
+          workspaces: |
+            native/andy-mermaid
+            native/andy-terminal-engine
 
       - name: Install WiX Toolset
         shell: pwsh
@@ -533,6 +566,15 @@ jobs:
       - name: Set up Rust (andy-terminal-engine)
         if: runner.environment != 'self-hosted'
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds (native crates)
+        if: runner.environment != 'self-hosted'
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-crates
+          workspaces: |
+            native/andy-mermaid
+            native/andy-terminal-engine
 
       - name: Validate macOS signing secrets
         shell: bash

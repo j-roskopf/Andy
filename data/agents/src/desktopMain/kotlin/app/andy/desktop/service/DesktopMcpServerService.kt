@@ -98,6 +98,13 @@ class DesktopMcpServerService(
      */
     internal var authPeerAddressOverride: String? = null
 
+    /**
+     * Test-only override for Ktor engine shutdown delays so HTTP integration suites do not
+     * spend Netty's full default quiet period sleeping on every teardown.
+     */
+    internal var stopGracePeriodMillis: Long = 500L
+    internal var stopTimeoutMillis: Long = 1000L
+
     /** Wire agent/project services so MCP tools can control chats (daemon / embedded). */
     fun bindAgentServices(
         agents: AgentRunService,
@@ -409,7 +416,10 @@ class DesktopMcpServerService(
         val engine = serverEngine
         if (engine != null) {
             try {
-                engine.stop(gracePeriodMillis = 500, timeoutMillis = 1000)
+                engine.stop(
+                    gracePeriodMillis = stopGracePeriodMillis,
+                    timeoutMillis = stopTimeoutMillis,
+                )
             } catch (e: Exception) {
                 e.printStackTrace()
             }
