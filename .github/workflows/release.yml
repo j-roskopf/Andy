@@ -569,7 +569,9 @@ jobs:
           security list-keychains -d user | sed -E 's/^[[:space:]]*"?//; s/"?[[:space:]]*$//' | grep -v '^$' > "${RUNNER_TEMP}/original-keychains.txt" || true
           original_keychains=()
           while IFS= read -r kc; do
-            [[ -n "${kc}" && "${kc}" != "${keychain_path}" ]] && original_keychains+=("${kc}")
+            if [[ -n "${kc}" && "${kc}" != "${keychain_path}" ]]; then
+              original_keychains+=("${kc}")
+            fi
           done < "${RUNNER_TEMP}/original-keychains.txt"
           if (( ${#original_keychains[@]} == 0 )); then
             original_keychains=("login.keychain-db")
@@ -659,7 +661,9 @@ jobs:
           fi
           asc_key_path=""
           cleanup_notary_key() {
-            [[ -n "${asc_key_path}" ]] && rm -f "${asc_key_path}"
+            if [[ -n "${asc_key_path}" ]]; then
+              rm -f "${asc_key_path}"
+            fi
           }
           trap cleanup_notary_key EXIT
 
