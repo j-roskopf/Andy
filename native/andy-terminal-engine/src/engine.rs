@@ -4,12 +4,16 @@
 //! owns VT parsing + grid state, and exposes a snapshot API the JVM can poll on
 //! a coalesced redraw cadence.
 
-use alacritty_terminal::event::VoidListener;
+use std::sync::Arc;
+
+use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::color::COUNT as COLOR_COUNT;
 use alacritty_terminal::term::{point_to_viewport, Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{self, Timeout};
+use parking_lot::Mutex;
 
 use crate::color::{
     color_to_argb, ColorPalette, MOUSE_FLAG_ALT_SCROLL, MOUSE_FLAG_DRAG, MOUSE_FLAG_MOTION,
@@ -80,12 +84,40 @@ pub struct GridSnapshot {
     pub history_size: usize,
 }
 
+/// Safety cap for buffered PTY query responses if a headless caller (e.g. scrollback
+/// replay) never drains them.
+const MAX_PENDING_PTY_WRITES: usize = 64 * 1024;
+
+/// Fallback cell pixel dimensions for XTWINOPS `CSI 14 t` pixel-size queries.
+const DEFAULT_CELL_WIDTH_PX: u16 = 8;
+const DEFAULT_CELL_HEIGHT_PX: u16 = 16;
+
+/// Captures `alacritty_terminal` events that require writing a reply back to the PTY
+/// (DSR cursor position reports, DA1/DA2, DECRQM, OSC 4/10/11/12 color queries, etc.).
+#[derive(Clone, Default)]
+struct ResponseListener {
+    events: Arc<Mutex<Vec<Event>>>,
+}
+
+impl EventListener for ResponseListener {
+    fn send_event(&self, event: Event) {
+        match event {
+            Event::PtyWrite(_) | Event::ColorRequest(_, _) | Event::TextAreaSizeRequest(_) => {
+                self.events.lock().push(event);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Headless VT engine: parse bytes into grid state Andy can render.
 pub struct TerminalEngine {
-    term: Term<VoidListener>,
+    term: Term<ResponseListener>,
+    listener: ResponseListener,
     parser: ansi::Processor,
     size: EngineSize,
     palette: ColorPalette,
+    pending_pty_writes: Vec<u8>,
 }
 
 impl TerminalEngine {
@@ -93,12 +125,15 @@ impl TerminalEngine {
         let size = EngineSize { columns, rows };
         let mut config = Config::default();
         config.scrolling_history = 10_000;
-        let term = Term::new(config, &size, VoidListener);
+        let listener = ResponseListener::default();
+        let term = Term::new(config, &size, listener.clone());
         Self {
             term,
+            listener,
             parser: ansi::Processor::new(),
             size,
             palette: ColorPalette::default(),
+            pending_pty_writes: Vec::new(),
         }
     }
 
@@ -112,8 +147,57 @@ impl TerminalEngine {
 
     /// Feed a raw PTY/ANSI chunk. Andy controls when to call this and when to
     /// snapshot/repaint — there is no per-character redraw callback.
+    ///
+    /// Any terminal query responses generated while parsing (DSR `\x1b[6n`, DA1/DA2,
+    /// OSC 10/11 color queries, DECRQM, etc.) are queued for `drain_pty_writes()`.
     pub fn advance(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
+        self.flush_listener_events();
+    }
+
+    /// Drain bytes that should be written back to the PTY in response to terminal queries.
+    pub fn drain_pty_writes(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.pending_pty_writes)
+    }
+
+    fn flush_listener_events(&mut self) {
+        let events: Vec<Event> = {
+            let mut guard = self.listener.events.lock();
+            if guard.is_empty() {
+                return;
+            }
+            std::mem::take(&mut *guard)
+        };
+        for event in events {
+            let reply = match event {
+                Event::PtyWrite(text) => text,
+                Event::ColorRequest(index, formatter) => {
+                    let rgb = if index < COLOR_COUNT {
+                        self.term.colors()[index]
+                    } else {
+                        None
+                    }
+                    .unwrap_or_else(|| self.palette.rgb_for_index(index));
+                    formatter(rgb)
+                }
+                Event::TextAreaSizeRequest(formatter) => {
+                    let ws = WindowSize {
+                        num_lines: self.size.rows.min(u16::MAX as usize) as u16,
+                        num_cols: self.size.columns.min(u16::MAX as usize) as u16,
+                        cell_width: DEFAULT_CELL_WIDTH_PX,
+                        cell_height: DEFAULT_CELL_HEIGHT_PX,
+                    };
+                    formatter(ws)
+                }
+                _ => continue,
+            };
+            let reply_bytes = reply.as_bytes();
+            if self.pending_pty_writes.len().saturating_add(reply_bytes.len())
+                <= MAX_PENDING_PTY_WRITES
+            {
+                self.pending_pty_writes.extend_from_slice(reply_bytes);
+            }
+        }
     }
 
     pub fn resize(&mut self, columns: usize, rows: usize) {
@@ -182,6 +266,7 @@ impl TerminalEngine {
     /// Force-end a synchronized update (mirrors Alacritty's timeout path).
     pub fn stop_sync(&mut self) {
         self.parser.stop_sync(&mut self.term);
+        self.flush_listener_events();
     }
 
     pub fn snapshot(&self) -> GridSnapshot {
@@ -455,5 +540,70 @@ mod tests {
         assert_eq!(eng.extract_text(-5, 0, 0, 4), "line1\nline2\nline3\nline4\nline5\nline6");
         // Test reversed coordinates
         assert_eq!(eng.extract_text(0, 4, -5, 0), "line1\nline2\nline3\nline4\nline5\nline6");
+    }
+
+    #[test]
+    fn responds_to_dsr_cursor_position_and_gh_survey_sequence() {
+        let mut eng = TerminalEngine::new(120, 32);
+        // Exact sequence emitted by `gh secret set` / AlecAivazis/survey:
+        // prompt, hide cursor, save cursor, move to (999, 999), query CPR.
+        eng.advance(
+            b"\x1b[0;1;92m? \x1b[0m\x1b[0;1;99mPaste your secret: \x1b[0m\x1b[?25l\x1b7\x1b[999;999f\x1b[6n",
+        );
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[32;120R");
+        assert!(eng.drain_pty_writes().is_empty());
+
+        // Restore cursor, show cursor, query CPR again to find prompt end column.
+        eng.advance(b"\x1b8\x1b[?25h\x1b[6n");
+        // "? Paste your secret: " is 21 chars, so 1-indexed column is 22 on row 1.
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[1;22R");
+        assert_eq!(eng.viewport_text(), "? Paste your secret:");
+    }
+
+    #[test]
+    fn responds_to_dsr_status_da_decrqm_and_window_size() {
+        let mut eng = TerminalEngine::new(80, 24);
+        eng.advance(b"\x1b[5n");
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[0n");
+
+        eng.advance(b"\x1b[c");
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[?6c");
+
+        eng.advance(b"\x1b[>c");
+        let da2 = String::from_utf8(eng.drain_pty_writes()).unwrap();
+        assert!(da2.starts_with("\x1b[>0;") && da2.ends_with(";1c"), "unexpected DA2: {da2:?}");
+
+        eng.advance(b"\x1b[?2004h\x1b[?2004$p");
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[?2004;1$y");
+
+        eng.advance(b"\x1b[18t");
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[8;24;80t");
+
+        eng.advance(b"\x1b[14t");
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[4;384;640t");
+    }
+
+    #[test]
+    fn responds_to_osc_color_queries_using_active_palette() {
+        let mut eng = TerminalEngine::new(40, 10);
+        let mut palette = ColorPalette::default();
+        palette.foreground = 0xFF_12_34_56;
+        palette.background = 0xFF_AB_CD_EF;
+        eng.set_palette(palette);
+
+        eng.advance(b"\x1b]10;?\x07");
+        assert_eq!(eng.drain_pty_writes(), b"\x1b]10;rgb:1212/3434/5656\x07");
+
+        eng.advance(b"\x1b]11;?\x1b\\");
+        assert_eq!(eng.drain_pty_writes(), b"\x1b]11;rgb:abab/cdcd/efef\x1b\\");
+    }
+
+    #[test]
+    fn flushes_query_responses_from_dec_2026_stop_sync() {
+        let mut eng = TerminalEngine::new(40, 10);
+        eng.advance(b"\x1b[?2026h\x1b[2;4H\x1b[6n");
+        assert!(eng.drain_pty_writes().is_empty());
+        eng.stop_sync();
+        assert_eq!(eng.drain_pty_writes(), b"\x1b[2;4R");
     }
 }

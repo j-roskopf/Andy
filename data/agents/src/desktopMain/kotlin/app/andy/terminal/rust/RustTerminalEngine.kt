@@ -39,11 +39,16 @@ class RustTerminalEngine(
     val isClosed: Boolean
         get() = handle == 0L
 
-    fun advance(bytes: ByteArray) = withHandle(Unit) { h ->
+    /**
+     * Feeds PTY bytes into the VT parser and returns any terminal query responses
+     * (DSR `\x1b[6n`, DA1/DA2, OSC 10/11 color queries, DECRQM, etc.) that must be
+     * written back to the PTY, or null when no response was generated.
+     */
+    fun advance(bytes: ByteArray): ByteArray? = withHandle(null) { h ->
         nativeAdvance(h, bytes)
     }
 
-    fun advance(text: String) = advance(text.toByteArray(Charsets.UTF_8))
+    fun advance(text: String): ByteArray? = advance(text.toByteArray(Charsets.UTF_8))
 
     fun resize(columns: Int, rows: Int) = withHandle(Unit) { h ->
         val cols = columns.coerceAtLeast(1)
@@ -65,7 +70,7 @@ class RustTerminalEngine(
 
     fun syncBufferedBytes(): Int = withHandle(0) { h -> nativeSyncBufferedBytes(h) }
 
-    fun stopSync() = withHandle(Unit) { h -> nativeStopSync(h) }
+    fun stopSync(): ByteArray? = withHandle(null) { h -> nativeStopSync(h) }
 
     fun scrollDisplay(delta: Int) = withHandle(Unit) { h -> nativeScrollDisplay(h, delta) }
 
@@ -148,12 +153,12 @@ class RustTerminalEngine(
 
         @JvmStatic external fun nativeCreate(columns: Int, rows: Int): Long
         @JvmStatic external fun nativeDestroy(handle: Long)
-        @JvmStatic external fun nativeAdvance(handle: Long, bytes: ByteArray)
+        @JvmStatic external fun nativeAdvance(handle: Long, bytes: ByteArray): ByteArray?
         @JvmStatic external fun nativeResize(handle: Long, columns: Int, rows: Int)
         @JvmStatic external fun nativeSetPalette(handle: Long, palette: IntArray): Int
         @JvmStatic external fun nativeIsAltScreen(handle: Long): Boolean
         @JvmStatic external fun nativeSyncBufferedBytes(handle: Long): Int
-        @JvmStatic external fun nativeStopSync(handle: Long)
+        @JvmStatic external fun nativeStopSync(handle: Long): ByteArray?
         @JvmStatic external fun nativeScrollDisplay(handle: Long, delta: Int)
         @JvmStatic external fun nativeScrollToBottom(handle: Long)
         @JvmStatic external fun nativeBracketedPasteEnabled(handle: Long): Boolean

@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use jni::objects::{JByteArray, JClass, JIntArray};
-use jni::sys::{jboolean, jint, jlong, jstring};
+use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring};
 use jni::JNIEnv;
 use parking_lot::Mutex;
 
@@ -64,21 +64,34 @@ pub extern "system" fn Java_app_andy_terminal_rust_RustTerminalEngine_nativeDest
     });
 }
 
+fn to_nullable_jbyte_array(env: &JNIEnv, bytes: &[u8]) -> jbyteArray {
+    if bytes.is_empty() {
+        return std::ptr::null_mut();
+    }
+    env.byte_array_from_slice(bytes)
+        .map(|arr| arr.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
 #[no_mangle]
 pub extern "system" fn Java_app_andy_terminal_rust_RustTerminalEngine_nativeAdvance<'local>(
     env: JNIEnv<'local>,
     _class: JClass<'local>,
     handle: jlong,
     bytes: JByteArray<'local>,
-) {
+) -> jbyteArray {
     let Ok(data) = env.convert_byte_array(&bytes) else {
-        return;
+        return std::ptr::null_mut();
     };
-    with_engines(|map| {
+    let reply = with_engines(|map| {
         if let Some(engine) = map.get_mut(&handle) {
             engine.advance(&data);
+            engine.drain_pty_writes()
+        } else {
+            Vec::new()
         }
     });
+    to_nullable_jbyte_array(&env, &reply)
 }
 
 #[no_mangle]
@@ -236,16 +249,20 @@ pub extern "system" fn Java_app_andy_terminal_rust_RustTerminalEngine_nativeCell
 }
 
 #[no_mangle]
-pub extern "system" fn Java_app_andy_terminal_rust_RustTerminalEngine_nativeStopSync(
-    _env: JNIEnv,
-    _class: JClass,
+pub extern "system" fn Java_app_andy_terminal_rust_RustTerminalEngine_nativeStopSync<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
     handle: jlong,
-) {
-    with_engines(|map| {
+) -> jbyteArray {
+    let reply = with_engines(|map| {
         if let Some(engine) = map.get_mut(&handle) {
             engine.stop_sync();
+            engine.drain_pty_writes()
+        } else {
+            Vec::new()
         }
     });
+    to_nullable_jbyte_array(&env, &reply)
 }
 
 /// Fills preallocated arrays with a full viewport snapshot.

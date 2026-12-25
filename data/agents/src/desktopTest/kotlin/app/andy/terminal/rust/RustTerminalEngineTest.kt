@@ -161,6 +161,34 @@ class RustTerminalEngineTest {
     }
 
     @Test
+    fun terminalQueriesReturnPtyResponsesAcrossJni() {
+        if (!isMacArm64()) return
+        // Plain text produces no response (null fast path).
+        RustTerminalEngine(columns = 120, rows = 32).use { plain ->
+            assertEquals(null, plain.advance("hello"))
+        }
+
+        RustTerminalEngine(columns = 120, rows = 32).use { engine ->
+            // Exact `gh secret set` cursor-size probe sequence.
+            val cpr1 = engine.advance(
+                "\u001B[0;1;92m? \u001B[0m\u001B[0;1;99mPaste your secret: \u001B[0m\u001B[?25l\u001B7\u001B[999;999f\u001B[6n",
+            )
+            assertEquals("\u001B[32;120R", cpr1?.decodeToString())
+
+            val cpr2 = engine.advance("\u001B8\u001B[?25h\u001B[6n")
+            assertEquals("\u001B[1;22R", cpr2?.decodeToString())
+
+            // OSC 11 background query responds with active palette RGB.
+            val palette = IntArray(19) { 0xFF112233.toInt() }
+            palette[0] = 0xFFEEEEEE.toInt()
+            palette[1] = 0xFF1A2B3C.toInt()
+            engine.setPalette(palette)
+            val bgReply = engine.advance("\u001B]11;?\u0007")
+            assertEquals("\u001B]11;rgb:1a1a/2b2b/3c3c\u0007", bgReply?.decodeToString())
+        }
+    }
+
+    @Test
     fun closedEngineDegradesToNoOpsInsteadOfThrowing() {
         if (!isMacArm64()) return
         // Compose keeps dispatching scroll/paint at a terminal backend for a frame or two

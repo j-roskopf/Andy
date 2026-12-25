@@ -111,4 +111,67 @@ class TerminalSessionTest {
             session.close()
         }
     }
+
+    /**
+     * Regression for interactive CLIs like `gh secret set` (AlecAivazis/survey) that put the
+     * PTY into raw mode and send DSR `\x1b[6n` (Cursor Position Report) while blocking on
+     * stdin for `\x1b[row;colR`. Without terminal query responses, the process hangs forever.
+     */
+    @Test
+    fun ptySessionAnswersCursorPositionReportQueries() = runBlocking {
+        val isWindows = System.getProperty("os.name").contains("windows", ignoreCase = true)
+        if (isWindows) return@runBlocking
+
+        val script = """
+            import os, sys, tty, termios, select
+            fd = sys.stdin.fileno()
+            old = termios.tcgetattr(fd)
+            try:
+                tty.setraw(fd)
+                sys.stdout.write("? Paste your secret: \x1b[?25l\x1b7\x1b[999;999f\x1b[6n")
+                sys.stdout.flush()
+                buf = b""
+                while not buf.endswith(b"R"):
+                    r, _, _ = select.select([fd], [], [], 5.0)
+                    if not r:
+                        sys.exit(2)
+                    buf += os.read(fd, 1)
+                sys.stdout.write("\x1b8\x1b[?25h\x1b[6n")
+                sys.stdout.flush()
+                buf2 = b""
+                while not buf2.endswith(b"R"):
+                    r, _, _ = select.select([fd], [], [], 5.0)
+                    if not r:
+                        sys.exit(3)
+                    buf2 += os.read(fd, 1)
+                r1 = buf.decode("latin1").replace("\x1b", "ESC")
+                r2 = buf2.decode("latin1").replace("\x1b", "ESC")
+                sys.stdout.write("\r\nGOT_CPR=" + r1 + "|" + r2 + "\r\n")
+                sys.stdout.flush()
+            finally:
+                termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        """.trimIndent()
+
+        val session = TerminalSessions.create(
+            TerminalLaunchRequest(
+                sessionId = "terminal-cpr-query-test",
+                argv = listOf("python3", "-c", script),
+                cols = 80,
+                rows = 24,
+            ),
+        ) as app.andy.terminal.rust.RustTerminalBackend
+        try {
+            val exitCode = withTimeout(15_000) {
+                session.exitCode.first { it != null }
+            }
+            assertEquals(0, exitCode, "child timed out waiting for CPR response; buffer=${session.bufferSnapshot()}")
+            val combined = session.scrollbackAnsi() + "\n" + session.bufferSnapshot()
+            assertTrue(
+                combined.contains("GOT_CPR=ESC[24;80R|ESC[1;22R"),
+                "expected CPR responses ESC[24;80R|ESC[1;22R, got=$combined",
+            )
+        } finally {
+            session.close()
+        }
+    }
 }

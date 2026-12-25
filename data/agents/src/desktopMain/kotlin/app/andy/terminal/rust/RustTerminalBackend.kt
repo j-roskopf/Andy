@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,7 +56,10 @@ class RustTerminalBackend(
     private val publishLock = Any()
     private val mouseFlagsCached = AtomicInteger(0)
 
+    private val writeQueue = Channel<ByteArray>(Channel.UNLIMITED)
+
     private var readJob: Job? = null
+    private var writeJob: Job? = null
     private var waitJob: Job? = null
     private var scrapeJob: Job? = null
     private var paintJob: Job? = null
@@ -171,6 +175,7 @@ class RustTerminalBackend(
         )
         processHandleRef.set(handle)
 
+        writeJob = scope.launch { writeLoop(handle) }
         readJob = scope.launch { readLoop(handle) }
         waitJob = scope.launch {
             val code = runCatching { handle.waitFor() }.getOrElse { -1 }
@@ -190,14 +195,17 @@ class RustTerminalBackend(
     }
 
     override fun write(bytes: ByteArray) {
-        val handle = processHandleRef.get() ?: return
+        if (bytes.isEmpty() || processHandleRef.get() == null) return
         if (engine.displayOffset() > 0) {
             engine.scrollToBottom()
         }
-        scope.launch {
-            runCatching { handle.writeBytes(bytes) }
-        }
+        enqueueWrite(bytes)
         dirty.set(true)
+    }
+
+    private fun enqueueWrite(bytes: ByteArray) {
+        if (bytes.isEmpty() || processHandleRef.get() == null) return
+        writeQueue.trySend(bytes)
     }
 
     override fun resize(cols: Int, rows: Int) {
@@ -229,7 +237,9 @@ class RustTerminalBackend(
     override fun bufferSnapshot(): String = engine.viewportText()
 
     override fun close() {
+        writeQueue.close()
         readJob?.cancel()
+        writeJob?.cancel()
         scrapeJob?.cancel()
         paintJob?.cancel()
         waitJob?.cancel()
@@ -244,6 +254,12 @@ class RustTerminalBackend(
         scope.cancel()
     }
 
+    private suspend fun writeLoop(handle: AndyPtyHandle) {
+        for (bytes in writeQueue) {
+            runCatching { handle.writeBytes(bytes) }
+        }
+    }
+
     private suspend fun readLoop(handle: AndyPtyHandle) {
         // Keep reading until EOF — isAlive() can flip false while the pipe still has
         // final buffered output from a short-lived process.
@@ -251,7 +267,10 @@ class RustTerminalBackend(
             val bytes = runCatching { handle.read() }.getOrNull() ?: break
             if (bytes.isEmpty()) continue
             scrollbackTee.append(bytes, 0, bytes.size)
-            engine.advance(bytes)
+            val reply = engine.advance(bytes)
+            if (reply != null && reply.isNotEmpty()) {
+                enqueueWrite(reply)
+            }
             mouseFlagsCached.set(engine.mouseFlags())
             dirty.set(true)
             refreshOscFromTee()
@@ -280,7 +299,10 @@ class RustTerminalBackend(
             if (syncBytes > 0) {
                 if (syncStartedAt == 0L) syncStartedAt = System.currentTimeMillis()
                 if (System.currentTimeMillis() - syncStartedAt > SYNC_TIMEOUT_MS) {
-                    engine.stopSync()
+                    val reply = engine.stopSync()
+                    if (reply != null && reply.isNotEmpty()) {
+                        enqueueWrite(reply)
+                    }
                     syncStartedAt = 0L
                     dirty.set(true)
                 } else {

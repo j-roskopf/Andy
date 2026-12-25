@@ -39,6 +39,38 @@ impl Default for ColorPalette {
     }
 }
 
+impl ColorPalette {
+    /// Resolve an `alacritty_terminal` color table index (0..=255 palette, 256 fg,
+    /// 257 bg, 258 cursor, 259..=268 dim/bright named colors) to RGB for OSC queries.
+    pub fn rgb_for_index(&self, index: usize) -> Rgb {
+        let argb = match index {
+            0..=255 => indexed_to_argb(index as u8, self),
+            i if i == NamedColor::Foreground as usize => self.foreground,
+            i if i == NamedColor::Background as usize => self.background,
+            i if i == NamedColor::Cursor as usize => self.cursor,
+            i if i == NamedColor::DimBlack as usize => self.ansi16[0],
+            i if i == NamedColor::DimRed as usize => self.ansi16[1],
+            i if i == NamedColor::DimGreen as usize => self.ansi16[2],
+            i if i == NamedColor::DimYellow as usize => self.ansi16[3],
+            i if i == NamedColor::DimBlue as usize => self.ansi16[4],
+            i if i == NamedColor::DimMagenta as usize => self.ansi16[5],
+            i if i == NamedColor::DimCyan as usize => self.ansi16[6],
+            i if i == NamedColor::DimWhite as usize => self.ansi16[7],
+            i if i == NamedColor::BrightForeground as usize
+                || i == NamedColor::DimForeground as usize =>
+            {
+                self.foreground
+            }
+            _ => self.foreground,
+        };
+        Rgb {
+            r: ((argb >> 16) & 0xFF) as u8,
+            g: ((argb >> 8) & 0xFF) as u8,
+            b: (argb & 0xFF) as u8,
+        }
+    }
+}
+
 pub fn color_to_argb(color: Color, palette: &ColorPalette) -> u32 {
     match color {
         Color::Named(named) => named_to_argb(named, palette),
