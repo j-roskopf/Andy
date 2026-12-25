@@ -56,26 +56,52 @@ fun andyTerminalEngineCargoArtifactName(): String {
     }
 }
 
+val isMacOsHost = System.getProperty("os.name").lowercase().let { it.contains("mac") || it.contains("darwin") }
+val andyTerminalEngineHost = andyTerminalEngineHostSlice()
+val andyTerminalEngineStaged = layout.buildDirectory.file(
+    "native/andy-terminal-engine/${andyTerminalEngineHost.first}/${andyTerminalEngineHost.second}",
+)
+val andyTerminalEngineCargoTargetDir = providers.environmentVariable("CARGO_TARGET_DIR")
+    .map { file(it) }
+    .orElse(
+        providers.environmentVariable("ANDY_CARGO_TARGET_ROOT")
+            .map { file(it).resolve("andy-terminal-engine") },
+    )
+    .orElse(andyTerminalEngineCrate.dir("target").asFile)
+    .get()
+
 val buildAndyTerminalEngineNative by tasks.registering(Exec::class) {
     group = "build"
     description = "Builds the alacritty_terminal JNI/UniFFI native library via cargo for the host OS."
     workingDir = andyTerminalEngineCrate.asFile
+    val (slice, _) = andyTerminalEngineHost
+    val artifactName = andyTerminalEngineCargoArtifactName()
+    environment("CARGO_TARGET_DIR", andyTerminalEngineCargoTargetDir.absolutePath)
+    inputs.property("hostSlice", slice)
+    inputs.property("cargoArtifactName", artifactName)
+    // Only macOS runs generateAndyTerminalEngineUniffi; skip building uniffi/cli on Linux & Windows.
+    inputs.property("includeUniffiCli", isMacOsHost)
     inputs.files(
         andyTerminalEngineCrate.file("Cargo.toml"),
         andyTerminalEngineCrate.file("Cargo.lock"),
         andyTerminalEngineCrate.file("uniffi-bindgen.rs"),
-    )
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(andyTerminalEngineCrate.dir("src"))
-    val (slice, fileName) = andyTerminalEngineHostSlice()
-    val staged = layout.buildDirectory.file("native/andy-terminal-engine/$slice/$fileName")
-    outputs.file(staged)
-    commandLine("cargo", "build", "--release", "--features", "uniffi-cli")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(andyTerminalEngineStaged)
+    outputs.cacheIf { true }
+    if (isMacOsHost) {
+        commandLine("cargo", "build", "--release", "--features", "uniffi-cli")
+    } else {
+        commandLine("cargo", "build", "--release", "--lib")
+    }
+    val cargoOutFile = andyTerminalEngineCargoTargetDir.resolve("release/$artifactName")
+    val stagedOut = andyTerminalEngineStaged
     doLast {
-        val cargoOut = andyTerminalEngineCrate.file("target/release/${andyTerminalEngineCargoArtifactName()}").asFile
-        check(cargoOut.isFile) { "cargo did not produce ${cargoOut.absolutePath}" }
-        val dest = staged.get().asFile
+        check(cargoOutFile.isFile) { "cargo did not produce ${cargoOutFile.absolutePath}" }
+        val dest = stagedOut.get().asFile
         dest.parentFile.mkdirs()
-        cargoOut.copyTo(dest, overwrite = true)
+        cargoOutFile.copyTo(dest, overwrite = true)
     }
 }
 
@@ -84,14 +110,21 @@ val generateAndyTerminalEngineUniffi by tasks.registering(Exec::class) {
     description = "Generates UniFFI Kotlin bindings for the terminal-engine FFI probe."
     dependsOn(buildAndyTerminalEngineNative)
     workingDir = andyTerminalEngineCrate.asFile
-    val cargoLib = andyTerminalEngineCrate.file("target/release/${andyTerminalEngineCargoArtifactName()}")
-    inputs.file(cargoLib)
+    environment("CARGO_TARGET_DIR", andyTerminalEngineCargoTargetDir.absolutePath)
+    val (slice, _) = andyTerminalEngineHost
+    inputs.property("hostSlice", slice)
+    inputs.file(andyTerminalEngineStaged).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        andyTerminalEngineCrate.file("Cargo.toml"),
+        andyTerminalEngineCrate.file("Cargo.lock"),
+        andyTerminalEngineCrate.file("uniffi-bindgen.rs"),
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.dir(andyTerminalEngineUniffiOut)
-    onlyIf {
-        System.getProperty("os.name").lowercase().let { it.contains("mac") || it.contains("darwin") }
-    }
+    outputs.cacheIf { true }
+    onlyIf { isMacOsHost }
+    val outDir = andyTerminalEngineUniffiOut
     doFirst {
-        andyTerminalEngineUniffiOut.get().asFile.mkdirs()
+        outDir.get().asFile.mkdirs()
     }
     commandLine(
         "cargo",
@@ -104,7 +137,7 @@ val generateAndyTerminalEngineUniffi by tasks.registering(Exec::class) {
         "--",
         "generate",
         "--library",
-        cargoLib.asFile.absolutePath,
+        andyTerminalEngineStaged.get().asFile.absolutePath,
         "--language",
         "kotlin",
         "--out-dir",

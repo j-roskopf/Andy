@@ -69,21 +69,35 @@ val buildAndyMermaidNative by tasks.registering(Exec::class) {
     group = "build"
     description = "Builds the mermaid JNI native library via cargo for the host OS."
     workingDir = andyMermaidCrate.asFile
+    val (slice, fileName) = andyMermaidHostSlice()
+    val artifactName = andyMermaidCargoArtifactName()
+    val cargoTargetDir = providers.environmentVariable("CARGO_TARGET_DIR")
+        .map { file(it) }
+        .orElse(
+            providers.environmentVariable("ANDY_CARGO_TARGET_ROOT")
+                .map { file(it).resolve("andy-mermaid") },
+        )
+        .orElse(andyMermaidCrate.dir("target").asFile)
+        .get()
+    environment("CARGO_TARGET_DIR", cargoTargetDir.absolutePath)
+    inputs.property("hostSlice", slice)
+    inputs.property("cargoArtifactName", artifactName)
     inputs.files(
         andyMermaidCrate.file("Cargo.toml"),
         andyMermaidCrate.file("Cargo.lock"),
-    )
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(andyMermaidCrate.dir("src"))
-    val (slice, fileName) = andyMermaidHostSlice()
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     val staged = layout.buildDirectory.file("native/andy-mermaid/$slice/$fileName")
     outputs.file(staged)
+    outputs.cacheIf { true }
     commandLine("cargo", "build", "--release")
+    val cargoOutFile = cargoTargetDir.resolve("release/$artifactName")
     doLast {
-        val cargoOut = andyMermaidCrate.file("target/release/${andyMermaidCargoArtifactName()}").asFile
-        check(cargoOut.isFile) { "cargo did not produce ${cargoOut.absolutePath}" }
+        check(cargoOutFile.isFile) { "cargo did not produce ${cargoOutFile.absolutePath}" }
         val dest = staged.get().asFile
         dest.parentFile.mkdirs()
-        cargoOut.copyTo(dest, overwrite = true)
+        cargoOutFile.copyTo(dest, overwrite = true)
     }
 }
 

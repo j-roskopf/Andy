@@ -126,6 +126,8 @@ class WebChatHttpServerTest {
                 webPush = WebPushService(workspaceStore, PushSubscriptionStore(File.createTempFile("push", ".json"))),
                 actionConfig = FakeActionConfig,
             )
+            mcp.stopGracePeriodMillis = 0L
+            mcp.stopTimeoutMillis = 250L
             mcp.bindAgentServices(agents, UnavailableProjectWorkflowService)
             port = ephemeralPort()
             var result = mcp.startHttpBlocking(port)

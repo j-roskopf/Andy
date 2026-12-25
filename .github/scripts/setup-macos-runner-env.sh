@@ -92,6 +92,16 @@ if [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" && -n "${JAVA_VERSION:-}" ]]; t
   fi
 fi
 
+if [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
+  cargo_target_root="${HOME}/.cache/andy-cargo-target"
+  mkdir -p "${cargo_target_root}"
+  if [[ -n "${GITHUB_ENV:-}" ]]; then
+    echo "ANDY_CARGO_TARGET_ROOT=${cargo_target_root}" >> "${GITHUB_ENV}"
+  fi
+  export ANDY_CARGO_TARGET_ROOT="${cargo_target_root}"
+  echo "Configured ANDY_CARGO_TARGET_ROOT=${cargo_target_root}"
+fi
+
 if [[ -z "${ANDROID_HOME:-}" && -z "${ANDROID_SDK_ROOT:-}" ]]; then
   if [[ -d "${HOME}/Library/Android/sdk" ]]; then
     if [[ -n "${GITHUB_ENV:-}" ]]; then

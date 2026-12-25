@@ -115,6 +115,8 @@ class NetworkAccessHttpReconcilerTest {
                 recordingExport = UnavailableRecordingExportService,
                 webPush = WebPushService(workspaceStore, PushSubscriptionStore(File.createTempFile("push", ".json"))),
             )
+            mcp.stopGracePeriodMillis = 0L
+            mcp.stopTimeoutMillis = 250L
             mcp.bindAgentServices(agents, UnavailableProjectWorkflowService)
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             var started = mcp.startHttpBlocking(port)

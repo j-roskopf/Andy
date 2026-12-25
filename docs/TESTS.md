@@ -1,12 +1,13 @@
 # Desktop opt-in / CI-skipped tests
 
 Default PR CI fans out into parallel jobs (see `.github/workflows/pr-checks.yml`):
-`desktopTest` on Linux, macOS, and Windows; macOS-only `verifyRoborazziDesktop`;
-`assemble` per OS; `:agent-store:build`; `:web-launcher:test`; and the Rust
-CLI build on macOS. Most unit and fixture tests always run. Ordinary
+`desktopJar desktopTest` on Linux, macOS, and Windows (with `-PandyDesktopTestParallelForks=2`);
+macOS-only `verifyRoborazziDesktop`; Linux `:androidApp:assembleDebug`; `:agent-store:build`;
+`:web-launcher:test` + web preview deploy (single WasmJs build); and the Rust CLI build on macOS.
+Most unit and fixture tests always run. Ordinary
 `desktopTest` excludes the Roborazzi screenshot suite (use
 `verifyRoborazziDesktop` / `recordRoborazziDesktop` for visuals). Ordinary
-`desktopTest` stays single-fork by default; opt into parallel JVMs with
+`desktopTest` stays single-fork by default locally; opt into parallel JVMs with
 `-PandyDesktopTestParallelForks=N` (each fork gets its own
 `tmux -L andy-test-w*` socket and launch-script directory).
 
