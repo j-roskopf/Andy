@@ -271,6 +271,16 @@ interface HostFileService {
     suspend fun indexStatus(root: String): HostIndexStatus
     fun indexRoot(root: String): Flow<HostIndexStatus>
     suspend fun search(query: String, mode: HostSearchMode, roots: List<String>, limit: Int = 200): List<HostSearchResult>
+
+    /** Probes [path] without reading an entire binary file so callers can route non-text files externally. */
+    suspend fun inspect(path: String): HostFileInspection =
+        runCatching { read(path) }
+            .map { doc -> HostFileInspection.Text(doc.path) }
+            .getOrDefault(HostFileInspection.Missing)
+
+    /** Reveals [path] in the platform file manager (Finder on macOS, Explorer on Windows, file manager on Linux). */
+    suspend fun revealInFileManager(path: String): CommandResult =
+        CommandResult.failure("Reveal in file manager is not supported on this platform")
 }
 
 interface ProxyService {

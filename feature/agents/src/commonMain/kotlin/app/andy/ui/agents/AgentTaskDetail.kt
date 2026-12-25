@@ -106,9 +106,7 @@ import app.andy.model.AgentNativeSlashCommands
 import app.andy.model.composerSkillsForSlashMenu
 import app.andy.model.mergedComposerSlashCommands
 import app.andy.model.AgentSkill
-import app.andy.model.HostFileDocument
 import app.andy.model.HostFileSaveResult
-import app.andy.model.HostSearchMode
 import app.andy.model.HostSearchResult
 import app.andy.model.ProjectWorkflowStage
 import app.andy.model.WorkspaceState
@@ -240,6 +238,7 @@ fun AgentTaskDetail(
     var diffViewMode by remember(task.id) { mutableStateOf(DiffViewMode.Unified) }
     var toolSidePane by remember(task.id) { mutableStateOf<AgentToolSidePaneState?>(null) }
     var filePreviewPane by remember(task.id) { mutableStateOf<FileLinkPreviewState?>(null) }
+    var fileLinkRequestId by remember(task.id) { mutableIntStateOf(0) }
     var toolSidePaneWidth by remember(task.id) { mutableStateOf(420f) }
     var findVisible by remember(task.id) { mutableStateOf(false) }
     var findQuery by remember(task.id) { mutableStateOf("") }
@@ -617,11 +616,34 @@ fun AgentTaskDetail(
         }
     }
 
-    /** Handles a markdown link click that isn't a real web URL — opens it in Andy's own code viewer instead. */
+    /**
+     * Handles a markdown link click that isn't a real web URL: opens renderable text/code files
+     * in Andy's code viewer and reveals non-text files or directories in the platform Finder/Explorer.
+     */
     fun openFileLink(uri: String, title: String = "Code"): Boolean {
-        filePreviewPane = FileLinkPreviewState(requestedPath = uri, loading = true, title = title)
+        val requestId = ++fileLinkRequestId
         scope.launch {
-            filePreviewPane = resolveFileLink(services, fileLinkRoots, uri).copy(title = title)
+            val resolution = resolveFileLink(services.hostFiles, fileLinkRoots, uri, title)
+            if (requestId != fileLinkRequestId) return@launch
+            when (resolution) {
+                is FileLinkResolution.OpenInViewer -> {
+                    filePreviewPane = resolution.state
+                }
+                is FileLinkResolution.RevealExternally -> {
+                    val result = services.hostFiles.revealInFileManager(resolution.path)
+                    if (requestId == fileLinkRequestId && !result.isSuccess) {
+                        filePreviewPane = FileLinkPreviewState(
+                            requestedPath = resolution.path,
+                            loading = false,
+                            error = result.stderr.ifBlank { "Could not reveal \"${resolution.path}\" in file manager." },
+                            title = title,
+                        )
+                    }
+                }
+                is FileLinkResolution.Error -> {
+                    filePreviewPane = resolution.state
+                }
+            }
         }
         return true
     }
@@ -1571,56 +1593,6 @@ fun AgentTaskDetail(
         }
     }
     }
-}
-
-/** One-shot request to preview a markdown file link, jumped to from assistant/tool text. */
-private data class FileLinkPreviewState(
-    val requestedPath: String,
-    val loading: Boolean = true,
-    val document: HostFileDocument? = null,
-    /** Unsaved edits typed into the preview editor, kept across failed saves so they are never lost. */
-    val draft: String? = null,
-    val error: String? = null,
-    /** Side-pane header label — "Skill" when opened from a transcript skill link. */
-    val title: String = "Code",
-)
-
-private fun isAbsoluteHostPath(path: String): Boolean =
-    path.startsWith("/") || path.startsWith("~/") || Regex("""^[A-Za-z]:[\\/]""").containsMatchIn(path)
-
-/** Resolves a clicked markdown link against the task's project directories instead of the OS browser. */
-private suspend fun resolveFileLink(
-    services: AndyServices,
-    roots: List<String>,
-    uri: String,
-): FileLinkPreviewState {
-    val cleaned = uri.trim().removePrefix("file://").substringBefore('#')
-    if (cleaned.isBlank()) {
-        return FileLinkPreviewState(requestedPath = uri, loading = false, error = "Not a file link.")
-    }
-    val candidates = if (isAbsoluteHostPath(cleaned)) {
-        listOf(cleaned)
-    } else {
-        roots.map { root -> root.trimEnd('/', '\\') + "/" + cleaned.trimStart('/', '\\') }
-    }
-    candidates.forEach { candidate ->
-        runCatching { services.hostFiles.read(candidate) }.getOrNull()?.let { doc ->
-            return FileLinkPreviewState(requestedPath = doc.path, loading = false, document = doc)
-        }
-    }
-    val fileName = cleaned.substringAfterLast('/').substringAfterLast('\\')
-    if (fileName.isNotBlank()) {
-        val hit = runCatching {
-            services.hostFiles.search(fileName, HostSearchMode.FileName, roots.ifEmpty { listOf(".") }, limit = 5)
-                .firstOrNull { it.path.substringAfterLast('/').substringAfterLast('\\') == fileName }
-        }.getOrNull()
-        if (hit != null) {
-            runCatching { services.hostFiles.read(hit.path) }.getOrNull()?.let { doc ->
-                return FileLinkPreviewState(requestedPath = doc.path, loading = false, document = doc)
-            }
-        }
-    }
-    return FileLinkPreviewState(requestedPath = cleaned, loading = false, error = "Could not find \"$cleaned\" in this task's project.")
 }
 
 /** Embedded read/write preview of a host source file jumped to from a chat markdown link. */

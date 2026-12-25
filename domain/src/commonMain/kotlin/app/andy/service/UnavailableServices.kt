@@ -84,6 +84,8 @@ object UnavailableHostFileService : HostFileService {
     override suspend fun indexStatus(root: String) = HostIndexStatus(root, 0, 0, false, BrowserUnavailable, 0)
     override fun indexRoot(root: String) = flowOf(HostIndexStatus(root, 0, 0, false, BrowserUnavailable, 0))
     override suspend fun search(query: String, mode: HostSearchMode, roots: List<String>, limit: Int) = emptyList<HostSearchResult>()
+    override suspend fun inspect(path: String) = HostFileInspection.Missing
+    override suspend fun revealInFileManager(path: String) = unavailable()
 }
 
 object UnavailableProxyService : ProxyService {
