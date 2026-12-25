@@ -33,6 +33,10 @@ class FileLinkResolutionTest {
             extractFileLinkPaths("file:///C:/Users/joer/My%20Report.pdf#page=2"),
         )
         assertEquals(
+            listOf("//server/share/My Report.pdf"),
+            extractFileLinkPaths("file://server/share/My%20Report.pdf"),
+        )
+        assertEquals(
             listOf("src/Main.kt:42", "src/Main.kt"),
             extractFileLinkPaths("src/Main.kt:42"),
         )

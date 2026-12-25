@@ -51,17 +51,24 @@ internal fun extractFileLinkPaths(uri: String): List<String> {
     val basePaths = LinkedHashSet<String>()
     if (withoutFragment.startsWith("file:", ignoreCase = true)) {
         val withoutQuery = withoutFragment.substringBefore('?')
+        val afterScheme = withoutQuery.substring("file:".length)
+        val isLocalHostUri = withoutQuery.startsWith("file://localhost/", ignoreCase = true)
         val rawPath = when {
-            withoutQuery.startsWith("file://localhost/", ignoreCase = true) ->
-                withoutQuery.substring("file://localhost".length)
-            withoutQuery.startsWith("file://", ignoreCase = true) ->
-                withoutQuery.substring("file://".length)
-            else ->
-                withoutQuery.substring("file:".length)
+            isLocalHostUri -> withoutQuery.substring("file://localhost".length)
+            afterScheme.startsWith("//") -> afterScheme.substring(2)
+            else -> afterScheme
         }
         if (rawPath.isNotBlank()) {
             val decoded = percentDecodeUtf8(rawPath)
-            val normalized = if (WindowsFileUriLeadSlashRegex.containsMatchIn(decoded)) decoded.drop(1) else decoded
+            val normalized = when {
+                // Preserve URI authority as a Windows UNC path (e.g. file://server/share/file.pdf).
+                afterScheme.startsWith("//") &&
+                    !isLocalHostUri &&
+                    !decoded.startsWith("/") &&
+                    !WindowsDriveRegex.containsMatchIn(decoded) -> "//$decoded"
+                WindowsFileUriLeadSlashRegex.containsMatchIn(decoded) -> decoded.drop(1)
+                else -> decoded
+            }
             if (normalized.isNotBlank()) basePaths.add(normalized)
         }
     } else {
