@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -40,6 +41,7 @@ class DesktopAndroidCliService(
     private val installTarget: String? = detectAndroidCliInstallTarget(),
     private val installDir: File = File(home, ".local/bin"),
     private val catalogUrl: String = DEFAULT_CATALOG_URL,
+    private val rawSkillsBase: String = RAW_SKILLS_BASE,
 ) : AndroidCliService {
 
     private val mutableState = MutableStateFlow<AndroidCliState>(AndroidCliState.Idle)
@@ -205,7 +207,7 @@ class DesktopAndroidCliService(
     }
 
     private suspend fun catalog(forceRefresh: Boolean): List<AndroidSkillCatalogEntry> {
-        cachedCatalog?.takeIf { !forceRefresh }?.let { return it }
+        cachedCatalog?.takeIf { !forceRefresh && it.isNotEmpty() }?.let { return it }
         return runCatching { fetchCatalog() }
             .onSuccess {
                 cachedCatalog = it
@@ -218,8 +220,8 @@ class DesktopAndroidCliService(
     }
 
     private suspend fun fetchCatalog(): List<AndroidSkillCatalogEntry> {
-        val paths = parseMarketplaceSkillPaths(httpGetText(catalogUrl))
-        if (paths.isEmpty()) return emptyList()
+        val paths = fetchCatalogSkillPaths()
+        if (paths.isEmpty()) error("The Android skills catalog returned no skills.")
         return coroutineScope {
             paths.chunked(CATALOG_FETCH_CONCURRENCY).flatMap { chunk ->
                 chunk.map { path -> async { catalogEntry(path) } }.awaitAll()
@@ -227,10 +229,24 @@ class DesktopAndroidCliService(
         }
     }
 
+    private fun fetchCatalogSkillPaths(): List<String> {
+        val primary = runCatching { parseMarketplaceSkillPaths(httpGetText(catalogUrl)) }
+        val primaryPaths = primary.getOrNull().orEmpty()
+        if (primaryPaths.isNotEmpty()) return primaryPaths
+        if (catalogUrl == DEFAULT_CATALOG_URL) {
+            val fallbackPaths = runCatching { parseMarketplaceSkillPaths(httpGetText(LEGACY_CATALOG_URL)) }
+                .getOrNull()
+                .orEmpty()
+            if (fallbackPaths.isNotEmpty()) return fallbackPaths
+        }
+        primary.getOrThrow()
+        return emptyList()
+    }
+
     private fun catalogEntry(path: String): AndroidSkillCatalogEntry {
         val directoryName = path.substringAfterLast('/')
         val category = path.substringBefore('/').takeIf { it.isNotBlank() && it != path }
-        val skillMarkdown = runCatching { httpGetText("$RAW_SKILLS_BASE/$path/SKILL.md") }.getOrNull()
+        val skillMarkdown = runCatching { httpGetText("$rawSkillsBase/$path/SKILL.md") }.getOrNull()
         val (name, description) = parseSkillFrontmatter(skillMarkdown)
         return AndroidSkillCatalogEntry(
             name = name ?: directoryName,
@@ -244,6 +260,7 @@ class DesktopAndroidCliService(
         if (names.isEmpty()) return emptySet()
         val roots = buildList {
             add(File(home, ".agents/skills"))
+            add(File(home, ".gemini/skills"))
             add(File(home, ".gemini/antigravity/skills"))
             AgentKind.entries.forEach { kind ->
                 addAll(skillRootsFor(kind, workspace = null, home = home))
@@ -370,7 +387,8 @@ class DesktopAndroidCliService(
         const val BINARY_NAME = "android"
         const val DOWNLOAD_BASE = "https://dl.google.com/android/cli/latest"
         const val RAW_SKILLS_BASE = "https://raw.githubusercontent.com/android/skills/main"
-        const val DEFAULT_CATALOG_URL = "$RAW_SKILLS_BASE/.claude-plugin/marketplace.json"
+        const val DEFAULT_CATALOG_URL = "$RAW_SKILLS_BASE/.claude-plugin/plugin.json"
+        const val LEGACY_CATALOG_URL = "$RAW_SKILLS_BASE/.claude-plugin/marketplace.json"
         const val SKILLS_TIMEOUT_SECONDS = 600L
         const val CATALOG_FETCH_CONCURRENCY = 8
         const val MAX_LOG_LINES = 200
@@ -390,21 +408,26 @@ internal fun detectAndroidCliInstallTarget(): String? {
 }
 
 /**
- * Reads the `skills` paths out of the android/skills marketplace manifest
- * (`plugins[].skills[]`, each a `./category/sub/skill` path).
+ * Reads the `skills` paths out of an android/skills manifest — either the top-level
+ * `skills[]` array in `.claude-plugin/plugin.json` or the legacy `plugins[].skills[]`
+ * layout in `.claude-plugin/marketplace.json`. Each entry is a `./category/.../skill` path.
  */
 internal fun parseMarketplaceSkillPaths(json: String): List<String> {
-    val plugins = runCatching { Json.parseToJsonElement(json).jsonObject["plugins"]?.jsonArray }
+    val root = runCatching { Json.parseToJsonElement(json).jsonObject }
         .getOrNull() ?: return emptyList()
     val paths = mutableListOf<String>()
-    plugins.forEach { plugin ->
-        plugin.jsonObject["skills"]?.jsonArray?.forEach { entry ->
+    fun collect(entries: JsonArray?) {
+        entries?.forEach { entry ->
             val path = runCatching { entry.jsonPrimitive.content }.getOrNull()
                 ?.removePrefix("./")
                 ?.trimEnd('/')
                 ?.takeIf { it.isNotBlank() }
             if (path != null) paths += path
         }
+    }
+    runCatching { root["skills"]?.jsonArray }.getOrNull()?.let(::collect)
+    runCatching { root["plugins"]?.jsonArray }.getOrNull()?.forEach { plugin ->
+        runCatching { plugin.jsonObject["skills"]?.jsonArray }.getOrNull()?.let(::collect)
     }
     return paths.distinct()
 }

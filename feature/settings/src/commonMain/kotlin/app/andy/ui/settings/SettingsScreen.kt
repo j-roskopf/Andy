@@ -2525,12 +2525,14 @@ private fun AndroidSkillsGroup(
         description = "Official agent skills from android/skills. Each one grounds your agents in a " +
             "current Android workflow (Navigation 3, edge-to-edge, R8 analysis, and more).",
     ) {
-        Text(
-            "${installed.size} of ${catalog.size} installed",
-            color = TextSecondary,
-            fontSize = 12.sp,
-            fontFamily = MonoFont,
-        )
+        if (catalog.isNotEmpty()) {
+            Text(
+                "${installed.size} of ${catalog.size} installed",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                fontFamily = MonoFont,
+            )
+        }
         snapshot.catalogError?.let { message ->
             Text(message, color = Rust, fontSize = 11.sp)
         }
@@ -2554,8 +2556,13 @@ private fun AndroidSkillsGroup(
             AndroidCliConsole(console)
         }
         if (catalog.isEmpty()) {
+            val emptyMessage = when {
+                snapshot.catalogError != null -> "Skill catalog unavailable."
+                state is AndroidCliState.Idle || state is AndroidCliState.Checking -> "Loading available skills…"
+                else -> "No available skills found."
+            }
             Text(
-                if (snapshot.catalogError == null) "Loading available skills…" else "Skill catalog unavailable.",
+                emptyMessage,
                 color = TextSecondary,
                 fontSize = 12.sp,
             )

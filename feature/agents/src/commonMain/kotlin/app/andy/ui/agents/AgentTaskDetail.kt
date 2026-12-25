@@ -676,7 +676,7 @@ fun AgentTaskDetail(
         }
     }
 
-    CompositionLocalProvider(LocalOnOpenFileLink provides ::openFileLink) {
+    ProvideOnOpenFileLink(handler = { uri -> openFileLink(uri) }) {
     pendingConfirmation?.let { confirmation ->
         ConfirmationDialog(confirmation, { pendingConfirmation = null }) {
             pendingConfirmation = null
@@ -1593,6 +1593,26 @@ fun AgentTaskDetail(
         }
     }
     }
+}
+
+/**
+ * Provides [handler] to [LocalOnOpenFileLink] through a reference-stable callback that reads the
+ * latest handler at click time. Method references to local functions with default parameters
+ * compile to `AdaptedFunctionReference`, whose `equals` compares only name/signature and ignores
+ * captured task state — providing one directly lets a previous task's callback stay cached.
+ */
+@Composable
+internal fun ProvideOnOpenFileLink(
+    handler: (String) -> Boolean,
+    content: @Composable () -> Unit,
+) {
+    // Wrap the parameter in an identity-compared lambda so rememberUpdatedState always sees the
+    // new handler even when the caller passes an AdaptedFunctionReference.
+    val latestHandler = rememberUpdatedState<(String) -> Boolean> { uri -> handler(uri) }
+    val stableHandler = remember(latestHandler) {
+        { uri: String -> latestHandler.value(uri) }
+    }
+    CompositionLocalProvider(LocalOnOpenFileLink provides stableHandler, content = content)
 }
 
 /** Embedded read/write preview of a host source file jumped to from a chat markdown link. */
