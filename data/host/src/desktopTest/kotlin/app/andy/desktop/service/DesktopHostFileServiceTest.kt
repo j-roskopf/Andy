@@ -1,6 +1,7 @@
 package app.andy.desktop.service
 
 import app.andy.desktop.test.OptInGates.harnessTimeoutMillis
+import app.andy.model.HostFileInspection
 import app.andy.model.HostFileSaveResult
 import app.andy.model.HostSearchMatchKind
 import app.andy.model.HostSearchMode
@@ -13,6 +14,7 @@ import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -175,5 +177,78 @@ class DesktopHostFileServiceTest {
 
         assertEquals(listOf("a-dir", "z-file.txt"), rows.map { it.name })
         assertTrue(rows.first().isDirectory)
+    }
+
+    @Test
+    fun inspectClassifiesTextNonTextDirectoriesAndMissingPaths() = runBlocking {
+        val root = createTempDirectory("andy-host-inspect-root").toFile()
+        val service = DesktopHostFileService(indexDir = createTempDirectory("andy-host-inspect-index").toFile())
+
+        val kotlinFile = root.resolve("Main.kt").apply { writeText("fun main() = println(\"hello — 世界 🚀\")\n") }
+        val svgFile = root.resolve("icon.svg").apply { writeText("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>") }
+        val emptyFile = root.resolve("empty.txt").apply { writeText("") }
+        val scriptNoExt = root.resolve("run-tool").apply { writeText("#!/usr/bin/env bash\necho ok\n") }
+        // Multi-byte UTF-8 character straddling the 8192-byte probe sample boundary
+        val boundaryUtf8 = root.resolve("boundary.txt").apply {
+            val prefix = "a".repeat(8_191)
+            writeText(prefix + "🚀 trailing utf-8 text")
+        }
+
+        val pngFile = root.resolve("shot.png").apply {
+            writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00))
+        }
+        val asciiHeaderPdf = root.resolve("report.pdf").apply {
+            writeText("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n")
+        }
+        val extensionlessPdf = root.resolve("document").apply {
+            writeText("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n")
+        }
+        val extensionlessBinary = root.resolve("compiled-bin").apply {
+            writeBytes(byteArrayOf(0x7F, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 0x02, 0x01, 0x00, 0x00))
+        }
+        val invalidUtf8NoNull = root.resolve("rawblob").apply {
+            writeBytes(ByteArray(256) { index -> (0x80 + (index % 120)).toByte() })
+        }
+        val dir = root.resolve("outputs").apply { mkdirs() }
+        val missing = root.resolve("does-not-exist.bin")
+
+        assertEquals(HostFileInspection.Text(kotlinFile.absolutePath), service.inspect(kotlinFile.absolutePath))
+        assertEquals(HostFileInspection.Text(svgFile.absolutePath), service.inspect(svgFile.absolutePath))
+        assertEquals(HostFileInspection.Text(emptyFile.absolutePath), service.inspect(emptyFile.absolutePath))
+        assertEquals(HostFileInspection.Text(scriptNoExt.absolutePath), service.inspect(scriptNoExt.absolutePath))
+        assertEquals(HostFileInspection.Text(boundaryUtf8.absolutePath), service.inspect(boundaryUtf8.absolutePath))
+
+        assertEquals(HostFileInspection.NonText(pngFile.absolutePath), service.inspect(pngFile.absolutePath))
+        assertEquals(HostFileInspection.NonText(asciiHeaderPdf.absolutePath), service.inspect(asciiHeaderPdf.absolutePath))
+        assertEquals(HostFileInspection.NonText(extensionlessPdf.absolutePath), service.inspect(extensionlessPdf.absolutePath))
+        assertEquals(HostFileInspection.NonText(extensionlessBinary.absolutePath), service.inspect(extensionlessBinary.absolutePath))
+        assertEquals(HostFileInspection.NonText(invalidUtf8NoNull.absolutePath), service.inspect(invalidUtf8NoNull.absolutePath))
+
+        assertEquals(HostFileInspection.Directory(dir.absolutePath), service.inspect(dir.absolutePath))
+        assertEquals(HostFileInspection.Missing, service.inspect(missing.absolutePath))
+    }
+
+    @Test
+    fun revealInFileManagerInvokesCallbackForExistingPathsAndFailsForMissing() = runBlocking {
+        val root = createTempDirectory("andy-host-reveal-root").toFile()
+        val artifact = root.resolve("app-debug.apk").apply { writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00)) }
+        val folder = root.resolve("dist").apply { mkdirs() }
+        val revealed = mutableListOf<File>()
+
+        val service = DesktopHostFileService(
+            indexDir = createTempDirectory("andy-host-reveal-index").toFile(),
+            revealFile = { revealed += it },
+        )
+
+        val fileResult = service.revealInFileManager(artifact.absolutePath)
+        assertTrue(fileResult.isSuccess)
+        assertEquals(artifact.absolutePath, fileResult.stdout)
+
+        val dirResult = service.revealInFileManager(folder.absolutePath)
+        assertTrue(dirResult.isSuccess)
+        assertEquals(listOf(artifact.absolutePath, folder.absolutePath), revealed.map { it.absolutePath })
+
+        val missingResult = service.revealInFileManager(root.resolve("missing.png").absolutePath)
+        assertFalse(missingResult.isSuccess)
     }
 }

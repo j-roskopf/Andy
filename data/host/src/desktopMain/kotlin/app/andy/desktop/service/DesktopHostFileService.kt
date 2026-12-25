@@ -2,11 +2,13 @@ package app.andy.desktop.service
 
 import app.andy.model.HostFileDocument
 import app.andy.model.HostFileEntry
+import app.andy.model.HostFileInspection
 import app.andy.model.HostFileSaveResult
 import app.andy.model.HostIndexStatus
 import app.andy.model.HostSearchMatchKind
 import app.andy.model.HostSearchMode
 import app.andy.model.HostSearchResult
+import app.andy.service.CommandResult
 import app.andy.service.HostFileService
 import io.methvin.watcher.DirectoryChangeEvent
 import io.methvin.watcher.DirectoryWatcher
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.awt.Desktop
 import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
@@ -47,13 +50,14 @@ import kotlin.io.path.name
 class DesktopHostFileService(
     private val indexDir: File = File(System.getProperty("user.home"), ".andy/file-index"),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val revealFile: (File) -> Unit = ::revealHostFileInFileManager,
 ) : HostFileService {
     private val roots = ConcurrentHashMap<String, RootIndex>()
     private val statuses = ConcurrentHashMap<String, MutableStateFlow<HostIndexStatus>>()
     private val watchers = ConcurrentHashMap<String, WatchHandle>()
 
     override suspend fun list(path: String): List<HostFileEntry> = withContext(Dispatchers.IO) {
-        val dir = File(path)
+        val dir = resolveHostFile(path)
         dir.listFiles()
             ?.map { it.toHostFileEntry() }
             ?.sortedWith(compareByDescending<HostFileEntry> { it.isDirectory }.thenBy { it.name.lowercase() })
@@ -61,7 +65,7 @@ class DesktopHostFileService(
     }
 
     override suspend fun read(path: String): HostFileDocument = withContext(Dispatchers.IO) {
-        val file = File(path)
+        val file = resolveHostFile(path)
         val bytes = file.readBytes()
         val charset = detectCharset(bytes)
         HostFileDocument(
@@ -74,8 +78,35 @@ class DesktopHostFileService(
         )
     }
 
+    override suspend fun inspect(path: String): HostFileInspection = withContext(Dispatchers.IO) {
+        val file = resolveHostFile(path)
+        if (!file.exists()) return@withContext HostFileInspection.Missing
+        val resolvedPath = file.absolutePath
+        if (file.isDirectory) return@withContext HostFileInspection.Directory(resolvedPath)
+        if (!file.isFile) return@withContext HostFileInspection.NonText(resolvedPath)
+        if (isKnownNonTextExtension(file.extension)) return@withContext HostFileInspection.NonText(resolvedPath)
+        val sample = runCatching { readFileHeaderSample(file, BinaryProbeSampleBytes) }.getOrNull()
+            ?: return@withContext HostFileInspection.NonText(resolvedPath)
+        if (looksNonTextSample(sample, truncated = file.length() > sample.size)) {
+            HostFileInspection.NonText(resolvedPath)
+        } else {
+            HostFileInspection.Text(resolvedPath)
+        }
+    }
+
+    override suspend fun revealInFileManager(path: String): CommandResult = withContext(Dispatchers.IO) {
+        val file = resolveHostFile(path)
+        if (!file.exists()) return@withContext CommandResult.failure("File not found: ${file.absolutePath}")
+        runCatching {
+            revealFile(file)
+            CommandResult.success(file.absolutePath)
+        }.getOrElse {
+            CommandResult.failure(it.message ?: "Reveal failed")
+        }
+    }
+
     override suspend fun save(path: String, content: String, expectedModifiedMillis: Long): HostFileSaveResult = withContext(Dispatchers.IO) {
-        val file = File(path)
+        val file = resolveHostFile(path)
         if (file.exists() && expectedModifiedMillis > 0L && file.lastModified() != expectedModifiedMillis) {
             return@withContext HostFileSaveResult.Conflict(file.lastModified())
         }
@@ -376,6 +407,7 @@ class DesktopHostFileService(
         private const val MaxIndexedBytes = 1_000_000
         private const val MaxIndexedLines = 8_000
         private const val MaxPreviewChars = 500
+        private const val BinaryProbeSampleBytes = 8_192
     }
 }
 
@@ -498,6 +530,198 @@ private fun tokenize(value: String): Set<String> = value.lowercase()
     .map { it.trim('.', '-', '_') }
     .filter { it.length >= 2 }
     .toSet()
+
+private fun resolveHostFile(path: String): File {
+    val home = System.getProperty("user.home").orEmpty()
+    val expanded = when {
+        home.isBlank() -> path
+        path == "~" -> home
+        path.startsWith("~/") || path.startsWith("~\\") -> home.trimEnd('/', '\\') + path.substring(1)
+        else -> path
+    }
+    return File(expanded)
+}
+
+private fun revealHostFileInFileManager(file: File) {
+    val os = System.getProperty("os.name").orEmpty().lowercase()
+    val desktop = if (Desktop.isDesktopSupported()) Desktop.getDesktop() else null
+    when {
+        os.contains("mac") -> {
+            if (file.isDirectory) {
+                if (desktop != null && desktop.isSupported(Desktop.Action.OPEN) && runCatching { desktop.open(file) }.isSuccess) return
+                ProcessBuilder("open", file.absolutePath).start()
+            } else {
+                if (desktop != null && desktop.isSupported(Desktop.Action.BROWSE_FILE_DIR) && runCatching { desktop.browseFileDirectory(file) }.isSuccess) return
+                ProcessBuilder("open", "-R", file.absolutePath).start()
+            }
+        }
+        os.contains("win") -> {
+            if (file.isDirectory) {
+                if (desktop != null && desktop.isSupported(Desktop.Action.OPEN) && runCatching { desktop.open(file) }.isSuccess) return
+                ProcessBuilder("explorer.exe", file.absolutePath).start()
+            } else {
+                if (desktop != null && desktop.isSupported(Desktop.Action.BROWSE_FILE_DIR) && runCatching { desktop.browseFileDirectory(file) }.isSuccess) return
+                ProcessBuilder("explorer.exe", "/select,", file.absolutePath).start()
+            }
+        }
+        else -> {
+            val target = if (file.isDirectory) file else (file.parentFile ?: file)
+            if (!file.isDirectory && desktop != null && desktop.isSupported(Desktop.Action.BROWSE_FILE_DIR) && runCatching { desktop.browseFileDirectory(file) }.isSuccess) return
+            if (desktop != null && desktop.isSupported(Desktop.Action.OPEN) && runCatching { desktop.open(target) }.isSuccess) return
+            ProcessBuilder("xdg-open", target.absolutePath).start()
+        }
+    }
+}
+
+private fun readFileHeaderSample(file: File, maxBytes: Int): ByteArray {
+    file.inputStream().use { input ->
+        val buffer = ByteArray(maxBytes)
+        var total = 0
+        while (total < maxBytes) {
+            val read = input.read(buffer, total, maxBytes - total)
+            if (read < 0) break
+            total += read
+        }
+        return if (total == buffer.size) buffer else buffer.copyOf(total)
+    }
+}
+
+/** Extensions that are unambiguously non-text (images, media, PDFs, office docs, archives, binaries, DBs). */
+private val KnownNonTextExtensions = setOf(
+    // Raster images
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "icns", "tif", "tiff", "heic", "heif", "avif", "psd",
+    // Documents & e-books (PDFs often begin with several KB of ASCII before binary streams)
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "pages", "numbers", "epub", "mobi",
+    // Audio & video
+    "mp3", "wav", "flac", "aac", "ogg", "m4a", "opus", "wma", "aiff", "aif", "mid", "midi",
+    "mp4", "mov", "avi", "mkv", "webm", "m4v", "wmv", "flv", "3gp", "mpeg", "mpg",
+    // Archives & installers
+    "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "lz4", "lzma", "cab",
+    "jar", "war", "ear", "apk", "aab", "aar", "ipa", "dmg", "pkg", "deb", "rpm", "msi", "appimage", "iso", "img",
+    "whl", "nupkg", "xpi", "crx",
+    // Executables, bytecode & libraries
+    "exe", "dll", "so", "dylib", "a", "o", "obj", "lib", "class", "dex", "odex", "vdex", "wasm", "pyc", "pyo", "klib", "rlib",
+    // Fonts
+    "ttf", "otf", "woff", "woff2", "eot",
+    // Databases, traces, ML weights & binary data
+    "sqlite", "sqlite3", "db", "db-wal", "db-shm", "realm", "hprof", "perfetto-trace",
+    "parquet", "avro", "orc", "arrow", "feather", "pkl", "pickle", "npy", "npz", "pt", "pth", "onnx", "tflite", "safetensors", "gguf",
+    "jks", "keystore", "p12", "pfx", "der", "mobileprovision", "bin",
+)
+
+internal fun isKnownNonTextExtension(extension: String): Boolean =
+    extension.lowercase() in KnownNonTextExtensions
+
+internal fun looksNonTextSample(bytes: ByteArray, truncated: Boolean = false): Boolean {
+    if (bytes.isEmpty()) return false
+    // PDFs often start with several KB of ASCII headers before compressed streams.
+    if (bytes.size >= 5 &&
+        bytes[0] == '%'.code.toByte() &&
+        bytes[1] == 'P'.code.toByte() &&
+        bytes[2] == 'D'.code.toByte() &&
+        bytes[3] == 'F'.code.toByte() &&
+        bytes[4] == '-'.code.toByte()
+    ) {
+        return true
+    }
+    if (bytes.any { it == 0.toByte() }) return true
+
+    val end = if (truncated) trimIncompleteTrailingUtf8(bytes) else bytes.size
+    if (end <= 0) return false
+
+    var suspiciousBytes = 0
+    var i = 0
+    while (i < end) {
+        val b0 = bytes[i].toInt() and 0xFF
+        when {
+            b0 < 0x80 -> {
+                if (isSuspiciousControlByte(b0)) suspiciousBytes++
+                i++
+            }
+            b0 in 0xC2..0xDF -> {
+                if (i + 1 < end && isUtf8Continuation(bytes[i + 1])) {
+                    i += 2
+                } else {
+                    suspiciousBytes++
+                    i++
+                }
+            }
+            b0 in 0xE0..0xEF -> {
+                if (i + 2 < end && isValid3ByteUtf8(b0, bytes[i + 1], bytes[i + 2])) {
+                    i += 3
+                } else {
+                    suspiciousBytes++
+                    i++
+                }
+            }
+            b0 in 0xF0..0xF4 -> {
+                if (i + 3 < end && isValid4ByteUtf8(b0, bytes[i + 1], bytes[i + 2], bytes[i + 3])) {
+                    i += 4
+                } else {
+                    suspiciousBytes++
+                    i++
+                }
+            }
+            else -> {
+                suspiciousBytes++
+                i++
+            }
+        }
+    }
+    return suspiciousBytes * 20 > end
+}
+
+private fun trimIncompleteTrailingUtf8(bytes: ByteArray): Int {
+    val start = maxOf(0, bytes.size - 3)
+    for (pos in start until bytes.size) {
+        val b = bytes[pos].toInt() and 0xFF
+        val expected = when (b) {
+            in 0xC2..0xDF -> 2
+            in 0xE0..0xEF -> 3
+            in 0xF0..0xF4 -> 4
+            else -> 0
+        }
+        if (expected > 0 && pos + expected > bytes.size) {
+            var allContinuation = true
+            for (k in pos + 1 until bytes.size) {
+                if (!isUtf8Continuation(bytes[k])) {
+                    allContinuation = false
+                    break
+                }
+            }
+            if (allContinuation) return pos
+        }
+    }
+    return bytes.size
+}
+
+private fun isUtf8Continuation(b: Byte): Boolean = (b.toInt() and 0xC0) == 0x80
+
+private fun isValid3ByteUtf8(b0: Int, b1Byte: Byte, b2Byte: Byte): Boolean {
+    val b1 = b1Byte.toInt() and 0xFF
+    val b2 = b2Byte.toInt() and 0xFF
+    if ((b2 and 0xC0) != 0x80) return false
+    return when (b0) {
+        0xE0 -> b1 in 0xA0..0xBF
+        0xED -> b1 in 0x80..0x9F
+        else -> b1 in 0x80..0xBF
+    }
+}
+
+private fun isValid4ByteUtf8(b0: Int, b1Byte: Byte, b2Byte: Byte, b3Byte: Byte): Boolean {
+    val b1 = b1Byte.toInt() and 0xFF
+    val b2 = b2Byte.toInt() and 0xFF
+    val b3 = b3Byte.toInt() and 0xFF
+    if ((b2 and 0xC0) != 0x80 || (b3 and 0xC0) != 0x80) return false
+    return when (b0) {
+        0xF0 -> b1 in 0x90..0xBF
+        0xF4 -> b1 in 0x80..0x8F
+        else -> b1 in 0x80..0xBF
+    }
+}
+
+private fun isSuspiciousControlByte(b: Int): Boolean =
+    (b in 0x01..0x08) || (b in 0x0E..0x1A) || (b in 0x1C..0x1F) || b == 0x7F
 
 private fun looksBinary(bytes: ByteArray): Boolean = bytes.take(4096).any { it == 0.toByte() }
 

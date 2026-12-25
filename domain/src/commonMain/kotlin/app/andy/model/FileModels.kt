@@ -28,6 +28,18 @@ data class HostFileDocument(
     val languageHint: String = "",
 )
 
+/** Result of probing a host path before deciding whether Andy can render it as text/code. */
+sealed interface HostFileInspection {
+    /** Path does not exist on disk. */
+    data object Missing : HostFileInspection
+    /** Path exists and is a directory rather than a regular file. */
+    data class Directory(val path: String) : HostFileInspection
+    /** Path exists and is a binary or otherwise non-text file that cannot be rendered as text/code. */
+    data class NonText(val path: String) : HostFileInspection
+    /** Path exists and can be rendered as text or code in Andy's viewer. */
+    data class Text(val path: String) : HostFileInspection
+}
+
 sealed interface HostFileSaveResult {
     data class Saved(val modifiedMillis: Long) : HostFileSaveResult
     data class Conflict(val currentModifiedMillis: Long) : HostFileSaveResult
