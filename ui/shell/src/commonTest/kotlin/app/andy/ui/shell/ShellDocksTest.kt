@@ -1,5 +1,7 @@
 package app.andy.ui.shell
 
+import app.andy.model.ActionRunStatus
+import app.andy.model.RunningAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -401,5 +403,121 @@ class ShellDocksTest {
         assertTrue(shown.visible)
         assertEquals(listOf(DockTabKind.Logs), shown.tabs.map { it.kind })
         assertEquals("logs", shown.activeTabId)
+    }
+
+    private fun actionRun(
+        runId: String,
+        actionId: String,
+        actionName: String,
+        projectName: String = "Phoebe",
+        projectId: String = "proj-1",
+    ) = RunningAction(
+        runId = runId,
+        projectId = projectId,
+        actionId = actionId,
+        actionName = actionName,
+        icon = if (actionId == "terminal") "terminal" else "run",
+        command = "",
+        cwd = "/tmp",
+        status = ActionRunStatus.Running,
+        startedAtMillis = 0L,
+        projectName = projectName,
+    )
+
+    @Test
+    fun terminalWorkspaceLabelUsesProjectAndActionNameInsteadOfNumberedTerminal() {
+        val tab1 = terminalWorkspaceTab("tab-1", "run-1", "leaf-1")
+        val tab2 = terminalWorkspaceTab("tab-2", "run-2", "leaf-2")
+        val tab3 = terminalWorkspaceTab("tab-3", "run-3", "leaf-3")
+        val tabs = listOf(tab1, tab2, tab3)
+        val running = listOf(
+            actionRun("run-1", "desktop", "Desktop", projectName = "Phoebe"),
+            actionRun("run-2", "test", "Run Tests", projectName = "Andy"),
+            actionRun("run-3", "dev", "Dev Server", projectName = ""),
+        )
+
+        assertEquals("Phoebe - Desktop", dockTerminalWorkspaceLabel(tab1, tabs, running))
+        assertEquals("Andy - Run Tests", dockTerminalWorkspaceLabel(tab2, tabs, running))
+        assertEquals("Dev Server", dockTerminalWorkspaceLabel(tab3, tabs, running))
+    }
+
+    @Test
+    fun terminalWorkspaceLabelNumbersOnlyDuplicateBaseNames() {
+        val build1 = terminalWorkspaceTab("tab-1", "run-1", "leaf-1")
+        val shell1 = terminalWorkspaceTab("tab-2", "run-2", "leaf-2")
+        val build2 = terminalWorkspaceTab("tab-3", "run-3", "leaf-3")
+        val shell2 = terminalWorkspaceTab("tab-4", "run-4", "leaf-4")
+        val tabs = listOf(build1, shell1, build2, shell2)
+        val running = listOf(
+            actionRun("run-1", "desktop", "Desktop", projectName = "Phoebe"),
+            actionRun("run-2", "terminal", "Terminal", projectName = "Phoebe"),
+            actionRun("run-3", "desktop", "Desktop", projectName = "Phoebe"),
+            actionRun("run-4", "terminal", "Terminal", projectName = "Phoebe"),
+        )
+
+        assertEquals("Phoebe - Desktop", dockTerminalWorkspaceLabel(build1, tabs, running))
+        assertEquals("Terminal", dockTerminalWorkspaceLabel(shell1, tabs, running))
+        assertEquals("Phoebe - Desktop 2", dockTerminalWorkspaceLabel(build2, tabs, running))
+        assertEquals("Terminal 2", dockTerminalWorkspaceLabel(shell2, tabs, running))
+    }
+
+    @Test
+    fun terminalWorkspaceLabelAvoidsRedundantProjectPrefix() {
+        val cliUpdate = terminalWorkspaceTab("tab-1", "run-1", "leaf-1")
+        val sameAsProject = terminalWorkspaceTab("tab-2", "run-2", "leaf-2")
+        val alreadyPrefixed = terminalWorkspaceTab("tab-3", "run-3", "leaf-3")
+        val tabs = listOf(cliUpdate, sameAsProject, alreadyPrefixed)
+        val running = listOf(
+            actionRun("run-1", "cli-update-Claude", "Update Claude", projectName = "Claude", projectId = "cli-update"),
+            actionRun("run-2", "phoebe", "Phoebe", projectName = "Phoebe"),
+            actionRun("run-3", "desktop", "Phoebe - Desktop", projectName = "Phoebe"),
+        )
+
+        assertEquals("Update Claude", dockTerminalWorkspaceLabel(cliUpdate, tabs, running))
+        assertEquals("Phoebe", dockTerminalWorkspaceLabel(sameAsProject, tabs, running))
+        assertEquals("Phoebe - Desktop", dockTerminalWorkspaceLabel(alreadyPrefixed, tabs, running))
+    }
+
+    @Test
+    fun terminalWorkspaceLabelPreservesInnerTabRenameAndDoesNotShiftPlainShells() {
+        val renamedLeaf = TerminalPaneNode.Leaf("leaf-1", listOf(DockTab.terminal("run-1", "API")), "terminal:run-1")
+        val renamed = DockTab.terminalWorkspace("tab-1", renamedLeaf, "leaf-1")
+        val shell = terminalWorkspaceTab("tab-2", "run-2", "leaf-2")
+        val tabs = listOf(renamed, shell)
+        val running = listOf(
+            actionRun("run-1", "terminal", "Terminal"),
+            actionRun("run-2", "terminal", "Terminal"),
+        )
+
+        assertEquals("API", dockTerminalWorkspaceLabel(renamed, tabs, running))
+        assertEquals("Terminal", dockTerminalWorkspaceLabel(shell, tabs, running))
+    }
+
+    @Test
+    fun terminalWorkspaceLabelFallsBackToTerminalWhenActionNameIsBlankOrMissing() {
+        val tab1 = terminalWorkspaceTab("tab-1", "run-1", "leaf-1")
+        val tab2 = terminalWorkspaceTab("tab-2", "run-2", "leaf-2")
+        val tabs = listOf(tab1, tab2)
+        val running = listOf(actionRun("run-1", "blank", "   "))
+
+        assertEquals("Terminal", dockTerminalWorkspaceLabel(tab1, tabs, running))
+        assertEquals("Terminal 2", dockTerminalWorkspaceLabel(tab2, tabs, running))
+    }
+
+    @Test
+    fun terminalLeafTabLabelIncludesProjectAndDisambiguatesByBaseName() {
+        val actionTab = DockTab.terminal("run-1")
+        val shell1 = DockTab.terminal("run-2")
+        val shell2 = DockTab.terminal("run-3")
+        val tabs = listOf(actionTab, shell1, shell2)
+        val running = listOf(
+            actionRun("run-1", "desktop", "Desktop", projectName = "Phoebe"),
+            actionRun("run-2", "terminal", "Terminal", projectName = "Phoebe"),
+            actionRun("run-3", "terminal", "Terminal", projectName = "Phoebe"),
+        )
+
+        assertEquals("Phoebe - Desktop", dockTerminalTabLabel(actionTab, tabs, running))
+        assertEquals("Terminal", dockTerminalTabLabel(shell1, tabs, running))
+        assertEquals("Terminal 2", dockTerminalTabLabel(shell2, tabs, running))
     }
 }

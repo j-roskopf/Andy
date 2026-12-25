@@ -48,4 +48,5 @@ data class RunningAction(
     val status: ActionRunStatus,
     val exitCode: Int? = null,
     val startedAtMillis: Long,
+    val projectName: String = "",
 )

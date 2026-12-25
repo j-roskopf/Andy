@@ -203,6 +203,7 @@ class DesktopActionRunService(
             cwd = remoteCwd,
             status = ActionRunStatus.Starting,
             startedAtMillis = System.currentTimeMillis(),
+            projectName = project.name,
         )
         _running.update { it + snapshot }
 
