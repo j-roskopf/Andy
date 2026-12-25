@@ -67,7 +67,7 @@ jobs:
             try {
               Add-MpPreference -ExclusionPath $path -ErrorAction Stop
             } catch {
-              Write-Host "Skipping Defender exclusion for $path: $($_.Exception.Message)"
+              Write-Host "Skipping Defender exclusion for ${path}: $($_.Exception.Message)"
             }
           }
 
