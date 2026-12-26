@@ -84,15 +84,24 @@ fun HostEditorScreen(
     val existingLocked = remember(existing?.id) {
         existing?.id?.let { repository.vncPasswordLockMode(it) == KeystoreSecretStore.LockMode.UserAuth } == true
     }
-    var vncPassword by remember {
-        mutableStateOf(
-            if (existingLocked) "" else existing?.let { repository.vncPassword(it) }.orEmpty(),
-        )
+    val initialPassword = remember(existing?.id, existingLocked) {
+        if (existingLocked) "" else existing?.let { repository.vncPassword(it) }.orEmpty()
     }
+    var vncPassword by remember(existing?.id) { mutableStateOf(initialPassword) }
+    var passwordEdited by remember(existing?.id) { mutableStateOf(false) }
     var requireBiometric by remember {
         mutableStateOf(existing?.requireBiometric == true || existingLocked)
     }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val parsedPort = vncPort.toIntOrNull() ?: RemoteHostCapabilities.DefaultVncPort
+    val endpointChanged = existing != null && (
+        !existing.vncHost().equals(existing.copy(address = address).vncHost(), ignoreCase = true) ||
+            existing.vncPort != parsedPort
+    )
+    // Never rebind a prefilled saved password (encrypted for the old address+port) to a new
+    // endpoint. The field appears empty until the user explicitly re-enters a password.
+    val effectivePassword = if (endpointChanged && !passwordEdited) "" else vncPassword
 
     Column(
         modifier
@@ -173,9 +182,16 @@ fun HostEditorScreen(
             )
             MobileField(
                 label = "Mac / VNC password",
-                value = vncPassword,
-                onValueChange = { vncPassword = it },
-                placeholder = if (existingLocked) "Biometric-locked (leave blank to keep)" else "Required for Screen Sharing",
+                value = effectivePassword,
+                onValueChange = {
+                    passwordEdited = true
+                    vncPassword = it
+                },
+                placeholder = when {
+                    endpointChanged && !passwordEdited -> "Re-enter password for new address"
+                    existingLocked -> "Biometric-locked (leave blank to keep)"
+                    else -> "Required for Screen Sharing"
+                },
                 password = true,
             )
             if (canBiometric) {
@@ -312,14 +328,16 @@ fun HostEditorScreen(
                     fun persistStandard() {
                         scope.launch {
                             repository.upsert(host)
-                            if (vncPassword.isNotEmpty() || !existingLocked) {
-                                repository.saveVncPassword(host, vncPassword)
+                            if (endpointChanged || effectivePassword.isNotEmpty() || !existingLocked) {
+                                // A blank value after an endpoint edit clears the old AAD-bound secret
+                                // instead of re-encrypting the old password for the new host.
+                                repository.saveVncPassword(host, effectivePassword)
                             }
                             repository.selectHost(host.id)
                             onDone()
                         }
                     }
-                    if (host.requireBiometric && vncPassword.isNotEmpty() && activity != null) {
+                    if (host.requireBiometric && effectivePassword.isNotEmpty() && activity != null) {
                         val cipher = repository.cipherToSealVncPassword()
                         if (cipher == null) {
                             error = "Biometric Keystore unavailable on this device"
@@ -337,7 +355,7 @@ fun HostEditorScreen(
                             }
                             scope.launch {
                                 repository.upsert(host)
-                                val saved = repository.saveVncPasswordWithCipher(host, vncPassword, confirmed)
+                                val saved = repository.saveVncPasswordWithCipher(host, effectivePassword, confirmed)
                                 if (!saved) {
                                     error = "Failed to save biometric-locked password"
                                     return@launch

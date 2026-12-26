@@ -225,6 +225,8 @@ fun ScreenViewerScreen(
     }
 
     val screenPrefs by repository.screenPrefs.collectAsStateWithLifecycle()
+    val localNetwork = rememberLocalNetworkAccess()
+    val localNetworkGranted = localNetwork.granted
     val playSoundFlow = remember(repository) {
         MutableStateFlow(repository.screenPrefs.value.playSound)
     }
@@ -402,7 +404,7 @@ fun ScreenViewerScreen(
     }
 
     // Connect + automatic HP->Mirror/Legacy fallback + automatic reconnect on dropped connection.
-    LaunchedEffect(host.id, host.address, host.vncPort, host.vncUsername, connectNonce, screenPrefs.displayMode, screenPrefs.constrainedBandwidth) {
+    LaunchedEffect(host.id, host.address, host.vncPort, host.vncUsername, connectNonce, screenPrefs.displayMode, screenPrefs.constrainedBandwidth, localNetworkGranted) {
         reconnecting = false
         framePresenter.clear()
         zoomState.floatValue = 1f
@@ -410,6 +412,10 @@ fun ScreenViewerScreen(
         selectedDisplay = 0
         hpViewport.fit()
         streamQuality = repository.vncStreamQuality()
+        if (!localNetworkGranted) {
+            viewModel.replaceSession(null)
+            return@LaunchedEffect
+        }
 
         val password = resolvePassword(host)
 
@@ -1212,7 +1218,11 @@ fun ScreenViewerScreen(
                         }
                     }
                 }
-                ScreenSessionState.Idle -> CircularProgressIndicator(color = tokens.accent)
+                ScreenSessionState.Idle -> if (!localNetworkGranted) {
+                    LocalNetworkAccessCard(onAllow = localNetwork.request)
+                } else {
+                    CircularProgressIndicator(color = tokens.accent)
+                }
             }
 
             // Fullscreen floating mini-toolbar

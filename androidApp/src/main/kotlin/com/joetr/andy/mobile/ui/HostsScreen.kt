@@ -90,12 +90,22 @@ fun HostsScreen(
     var nearbyMacs by remember { mutableStateOf<List<DiscoveredHost>>(emptyList()) }
     var resolvingName by remember { mutableStateOf<String?>(null) }
     val vpn = remember(context) { PhoneVpn.current(context) }
+    val localNetwork = rememberLocalNetworkAccess()
+    val localNetworkGranted = localNetwork.granted
 
-    LaunchedEffect(discovery) {
+    LaunchedEffect(discovery, localNetworkGranted) {
+        if (!localNetworkGranted) {
+            nearbyMacs = emptyList()
+            return@LaunchedEffect
+        }
         discovery.discover().collect { nearbyMacs = it }
     }
 
-    LaunchedEffect(hosts) {
+    LaunchedEffect(hosts, localNetworkGranted) {
+        if (!localNetworkGranted) {
+            hosts.forEach { host -> statuses[host.id] = HostStatus() }
+            return@LaunchedEffect
+        }
         hosts.forEach { host ->
             statuses[host.id] = HostStatus(HostReachability.Checking)
             val status = VncReachability.probe(host.vncHost(), host.vncPort)
@@ -131,6 +141,11 @@ fun HostsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
                 ) {
+                    if (!localNetworkGranted) {
+                        item(key = "local_network_permission") {
+                            LocalNetworkAccessCard(onAllow = localNetwork.request)
+                        }
+                    }
                     items(hosts, key = { it.id }, contentType = { "host" }) { host ->
                         HostCard(
                             host = host,
@@ -140,10 +155,14 @@ fun HostsScreen(
                             onEdit = { onEditHost(host.id) },
                             onDelete = { scope.launch { repository.delete(host.id) } },
                             onProbe = {
-                                scope.launch {
-                                    statuses[host.id] = HostStatus(HostReachability.Checking)
-                                    statuses[host.id] =
-                                        VncReachability.probe(host.vncHost(), host.vncPort)
+                                if (!localNetworkGranted) {
+                                    localNetwork.request()
+                                } else {
+                                    scope.launch {
+                                        statuses[host.id] = HostStatus(HostReachability.Checking)
+                                        statuses[host.id] =
+                                            VncReachability.probe(host.vncHost(), host.vncPort)
+                                    }
                                 }
                             },
                             onOpenScreen = { onOpenScreen(host.id) },
@@ -165,6 +184,10 @@ fun HostsScreen(
                                 resolving = resolvingName == discovered.name,
                                 onAdd = {
                                     if (resolvingName != null) return@NearbyMacCard
+                                    if (!localNetworkGranted) {
+                                        localNetwork.request()
+                                        return@NearbyMacCard
+                                    }
                                     resolvingName = discovered.name
                                     scope.launch {
                                         val resolved = discovery.resolve(discovered)
@@ -186,6 +209,16 @@ fun HostsScreen(
                     }
                 }
             } else {
+                if (!localNetworkGranted) {
+                    LocalNetworkAccessCard(
+                        onAllow = localNetwork.request,
+                        modifier = Modifier.padding(
+                            start = AndySpace.Space4,
+                            end = AndySpace.Space4,
+                            top = AndySpace.Space3,
+                        ),
+                    )
+                }
                 EmptyHosts(
                     Modifier
                         .weight(1f)
