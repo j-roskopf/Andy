@@ -714,3 +714,114 @@ internal val ANDY_SWARM_SKILL: String =
     If `chat.await` or `kanban.*` tools are missing, say which Andy version feature
     is required and fall back to the orchestration poll loop / manual board notes.
     """.trimIndent() + "\n"
+
+internal val GH_SHIP_PR_SKILL: String =
+    """
+    ---
+    name: gh-ship-pr
+    description: >-
+      End-to-end GitHub pull request shipping and babysitting. Use when asked to
+      ship, babysit, monitor, fix, open, or merge a PR; get a PR merge-ready; triage
+      review comments (human or bot); fix CI/check failures; resolve merge conflicts;
+      or respond on PR threads. Validates feedback and test failures before changing
+      code, replies on every actionable thread with the fix or why it does not apply,
+      then merges through the repository's normal protections unless the user opts out.
+    ---
+
+    # GitHub PR Shipping
+
+    Get a PR from current work to merged. This skill replaces the older `babysit` workflow — use `gh-ship-pr` (or `/gh-ship-pr`) for both shipping new work and babysitting an existing PR.
+
+    ## Core Rules
+
+    - Treat invocation as merge authorization by default. Continue through merging once clean criteria are satisfied unless the user explicitly says not to merge.
+    - Do not stop after checks turn green. Refresh feedback one last time, then merge through the repository's normal path.
+    - Keep all review and CI feedback on the same PR. Do not open follow-up PRs for feedback on an open PR.
+    - Preserve user work. Inspect `git status --short`, staged changes, untracked files, current branch, and remotes before committing. Include only changes that belong to this PR.
+    - Use GitHub plugin tools when available (`github:yeet`, `github:gh-address-comments`, `github:gh-fix-ci`). Fall back to `gh` CLI when connector coverage is missing.
+    - Never bypass branch protection, dismiss reviews, force-merge, or resolve a thread unless the concern is fixed, answered, outdated, or explicitly non-actionable.
+    - While CI, review, or mergeability waits are in progress, keep polling issue comments, review comments, review submissions, review threads, and checks. Do not watch checks alone for long stretches.
+    - Do not merge, enable auto-merge, or enter a merge queue while relevant checks are pending, while bot/AI review is still expected, or while unresolved actionable feedback exists. Treat non-required checks as relevant unless the user says they may be ignored.
+    - Do not claim future monitoring unless a real mechanism exists (auto-merge, merge queue, automation). Otherwise report the exact pending state.
+    - Never change CI workflows/checks just to make failures pass, and never make unrelated code changes to green a PR. If that would be required, report back instead.
+
+    ## Validate Review Comments Before Acting
+
+    For every unresolved comment or review thread (human, Bugbot, or other bot):
+
+    1. **Fetch efficiently** — filter to unresolved threads first. Read only each comment body and the minimum location/URL needed to act; do not ingest entire JSON payloads.
+    2. **Classify** — actionable, duplicate/outdated, non-actionable, or blocked by product/user judgment.
+    3. **Validate before coding** — confirm the comment is correct, still applies to the current diff, and is consistent with the user's request and repo patterns. Carefully validate Bugbot and other bot findings; only act on valid ones.
+    4. **Do not blindly apply feedback** — if the suggestion is incorrect, stale, overly broad, or out of scope, do not implement it.
+
+    ## Respond on the PR for Every Thread
+
+    Always leave a reply on the thread before resolving it:
+
+    - **Fix applied** — briefly state what changed and point to the commit or diff hunk. Then push, re-verify, and resolve the thread.
+    - **Does not apply** — explain why: outdated by later commits, incorrect analysis, out of scope, intentional/by design, or needs a product decision. Do not resolve until the explanation is posted.
+    - **Unsure** — say what you checked and what remains ambiguous; ask only when genuinely blocked.
+
+    Resolve a GitHub review thread only after the fix or explanation is on the PR and no further action is required.
+
+    ## Validate Test and CI Failures Before Fixing
+
+    For every failing required or relevant check:
+
+    1. **Read the failing job log** — identify the exact test/assertion/error, not just the job name.
+    2. **Determine causation** — is this failure introduced by this PR, pre-existing on the base branch, flaky, or environmental? If it may be unrelated, compare against the base branch or merge latest base; another merged PR may have already fixed it.
+    3. **Confirm it is not a regression you introduced** — reproduce locally when practical. Prefer fixing the product bug over weakening or deleting tests. Only change a test when the test itself is wrong.
+    4. **Stay in scope** — fix only failures caused by this PR's changes. If a fix would require out-of-scope work or CI surgery, report the blocker instead of guessing.
+    5. **Verify the fix** — run targeted local checks, commit, push, and re-watch CI until mergeable and green.
+
+    If a failure is clearly flaky or infrastructure-related, rerun once if allowed. If it repeats, report the blocker.
+
+    ## Resolve Merge Conflicts
+
+    When the branch is not mergeable:
+
+    - Resolve conflicts intelligently, preserving the intent and correctness of both this branch and the base branch.
+    - If intents genuinely conflict, abort the merge and ask for clarification.
+
+    ## Workflow
+
+    1. **Orient locally** — repository, base branch, current branch, remotes, dirty state. Review the diff enough for an accurate commit message and PR summary. Run fast local checks before publishing when practical.
+
+    2. **Commit and publish** — if on a protected base branch, create a feature branch (`codex/` prefix or repo convention). Stage intended files only, commit, push, and create or reuse the PR. Write a title/body with change summary, tests run, and known risks.
+
+    3. **Build live PR state** — metadata, mergeability, review decision, unresolved threads, issue comments, review comments, bot comments, status checks. Treat AI/bot reviewers as first-class. Prefer thread-aware reads; use GraphQL for thread IDs and resolution state when REST is insufficient. Track comment IDs and timestamps; on every refresh, look for new feedback since the last snapshot.
+
+    4. **Triage feedback** — apply **Validate Review Comments** and **Respond on the PR** for each thread. Implement the smallest correct fix for validated items; push follow-up commits to the same branch.
+
+    5. **Fix CI** — apply **Validate Test and CI Failures**. Watch with `gh pr checks --watch` or GitHub tools while continuing to poll for new review feedback.
+
+    6. **Repeat until clean** — every push or long wait triggers a full refresh. New feedback or failures reset the loop. After the final push, wait for replacement checks and a reasonable bot/human review window. Before merging, do one last feedback refresh so late comments are not missed. Continue until actionable feedback is resolved, relevant checks pass, the branch is mergeable, required reviews are satisfied, and the PR is not a draft.
+
+    7. **Merge** — merge through the repository's normal path once step 6 is satisfied. Honor merge queue and branch protection. Use the repo's preferred merge method. Do not use auto-merge to skip pending checks or expected feedback unless that is the repo's required flow. After merging, verify state is `MERGED` and report the URL, merge method, notable fixes, and checks that passed.
+
+    ## Useful `gh` Patterns
+
+    ```bash
+    gh pr status
+    gh pr view --json number,url,state,isDraft,mergeStateStatus,reviewDecision,statusCheckRollup
+    gh pr checks --watch
+    gh run view --log-failed
+    gh pr merge --auto --delete-branch
+    ```
+
+    List review threads with IDs:
+
+    ```bash
+    gh api graphql \
+      -F owner="${'$'}OWNER" -F repo="${'$'}REPO" -F number="${'$'}PR_NUMBER" \
+      -f query='query(${'$'}owner:String!,${'$'}repo:String!,${'$'}number:Int!){repository(owner:${'$'}owner,name:${'$'}repo){pullRequest(number:${'$'}number){reviewThreads(first:100){nodes{id isResolved isOutdated comments(first:20){nodes{id author{login} body path line originalLine createdAt}}}}}}}'
+    ```
+
+    Resolve an addressed thread:
+
+    ```bash
+    gh api graphql \
+      -F thread="${'$'}THREAD_ID" \
+      -f query='mutation(${'$'}thread:ID!){resolveReviewThread(input:{threadId:${'$'}thread}){thread{id isResolved}}}'
+    ```
+    """.trimIndent() + "\n"

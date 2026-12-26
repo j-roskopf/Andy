@@ -22,20 +22,12 @@ fun discoverAgentSkills(agent: AgentKind, directory: String?): List<AgentSkill> 
             .take(200)
             .forEach { file ->
                 val header = runCatching { file.useLines { lines -> lines.take(24).toList() } }.getOrDefault(emptyList())
-                val name = header.firstOrNull { it.startsWith("name:") }
-                    ?.substringAfter(':')?.trim()?.trim('"', '\'')
+                val name = skillFieldValue(header, "name")
                     ?.takeIf { it.isNotBlank() }
                     ?: file.parentFile.name
-                val description = header.firstOrNull { it.startsWith("description:") }
-                    ?.substringAfter(':')?.trim()?.trim('"', '\'')
-                    .orEmpty()
-                val userInvocable = header
-                    .firstOrNull { it.startsWith("user-invocable:") }
-                    ?.substringAfter(':')
-                    ?.trim()
-                    ?.trim('"', '\'')
-                    ?.lowercase()
-                    ?.let { it != "false" }
+                val description = skillFieldValue(header, "description").orEmpty()
+                val userInvocable = skillFieldValue(header, "user-invocable")
+                    ?.let { !it.equals("false", ignoreCase = true) }
                     ?: true
                 discovered.putIfAbsent(
                     name.lowercase(),
@@ -44,6 +36,19 @@ fun discoverAgentSkills(agent: AgentKind, directory: String?): List<AgentSkill> 
             }
     }
     return discovered.values.sortedBy { it.name.lowercase() }
+}
+
+/** Parses a top-level SKILL.md frontmatter field, folding `>` / `|` block scalars like the CLI. */
+private fun skillFieldValue(lines: List<String>, field: String): String? {
+    val prefix = "$field:"
+    val index = lines.indexOfFirst { it.startsWith(prefix) }
+    if (index < 0) return null
+    val value = lines[index].substringAfter(':').trim().trim('"', '\'')
+    if (value !in setOf(">", ">-", "|", "|-")) return value
+    return lines.drop(index + 1)
+        .takeWhile { it.isBlank() || it.startsWith(" ") || it.startsWith("\t") }
+        .filter { it.isNotBlank() }
+        .joinToString(" ") { it.trim() }
 }
 
 /**
