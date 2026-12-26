@@ -807,6 +807,7 @@ internal fun AndyShell(
                         onOpenProjectCanvas = { projectId, canvas, selectionId ->
                             state.openProjectCanvas(projectId, canvas, selectionId)
                         },
+                        onProjectCanvasSelectionChange = state::updateProjectCanvasSelection,
                         onNotifyTerminalRun = state::notifyTerminalRun,
                         onStartSideChat = { tabId, prompt, launch ->
                             state.startSideChat(DockPlacement.Right, tabId, prompt, launch)
@@ -891,6 +892,7 @@ internal fun AndyShell(
                         onOpenProjectCanvas = { projectId, canvas, selectionId ->
                             state.openProjectCanvas(projectId, canvas, selectionId)
                         },
+                        onProjectCanvasSelectionChange = state::updateProjectCanvasSelection,
                         onNotifyTerminalRun = state::notifyTerminalRun,
                         onStartSideChat = { tabId, prompt, launch ->
                             state.startSideChat(DockPlacement.Bottom, tabId, prompt, launch)

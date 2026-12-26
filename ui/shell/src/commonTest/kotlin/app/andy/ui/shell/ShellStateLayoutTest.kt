@@ -68,6 +68,19 @@ class ShellStateLayoutTest {
     }
 
     @Test
+    fun updateProjectCanvasSelectionPersistsSelectionOnExistingTab() {
+        val state = ShellState(createUnavailableAndyServices(), CoroutineScope(EmptyCoroutineContext))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        state.updateProjectCanvasSelection("proj-1", ProjectCanvas.Tasks, "task-b")
+        assertEquals("task-b", state.docks.right.activeTab?.projectSelectionId)
+        state.updateProjectCanvasSelection("proj-1", ProjectCanvas.Tasks, null)
+        assertNull(state.docks.right.activeTab?.projectSelectionId)
+        // Missing tabs are ignored without creating one.
+        state.updateProjectCanvasSelection("proj-1", ProjectCanvas.Kanban, "task-c")
+        assertEquals(1, state.docks.right.tabs.size)
+    }
+
+    @Test
     fun loadDockLayoutClearsTerminalRunStateWhenRestoredLayoutHasNoFocusedTerminal() {
         val baseServices = createUnavailableAndyServices()
         val scope = CoroutineScope(EmptyCoroutineContext)

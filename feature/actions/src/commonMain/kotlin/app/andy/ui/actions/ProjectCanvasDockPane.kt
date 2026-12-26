@@ -60,6 +60,7 @@ fun ProjectCanvasDockPane(
     viewedAgentTaskId: String? = null,
     initialSelectionId: String? = null,
     onOpenCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit = { _, _, _ -> },
+    onSelectionChange: (selectionId: String?) -> Unit = {},
     onNotifyTerminalRun: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -92,6 +93,7 @@ fun ProjectCanvasDockPane(
         viewedAgentTaskId = viewedAgentTaskId,
         initialSelectionId = initialSelectionId,
         onOpenCanvas = onOpenCanvas,
+        onSelectionChange = onSelectionChange,
         onNotifyTerminalRun = onNotifyTerminalRun,
         modifier = paneModifier,
     )
@@ -109,6 +111,7 @@ private fun ProjectCanvasDockContent(
     viewedAgentTaskId: String?,
     initialSelectionId: String?,
     onOpenCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit,
+    onSelectionChange: (selectionId: String?) -> Unit,
     onNotifyTerminalRun: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -117,7 +120,8 @@ private fun ProjectCanvasDockContent(
     val workflowProjects by services.projectWorkflows.projects.collectAsState()
     val cliStatuses by services.agentRuns.cliStatuses.collectAsState()
     val allTasks by services.agentRuns.tasks.collectAsState()
-    val workflow = workflowProjects[project.id] ?: ProjectWorkflowState(project.id)
+    val loadedWorkflow = workflowProjects[project.id]
+    val workflow = loadedWorkflow ?: ProjectWorkflowState(project.id)
     val projectTasks = remember(allTasks, project.id) {
         allTasks
             .filter { it.projectId == project.id && !it.archived }
@@ -125,6 +129,10 @@ private fun ProjectCanvasDockContent(
     }
 
     var selectedWorkflowTaskId by remember(project.id) { mutableStateOf(initialSelectionId) }
+    fun selectWorkflowTask(id: String?) {
+        selectedWorkflowTaskId = id
+        onSelectionChange(id)
+    }
     var expandedActionId by remember(project.id) { mutableStateOf<String?>(null) }
     var specEditorOpen by remember(project.id) { mutableStateOf(false) }
     var editingSpec by remember(project.id) { mutableStateOf<ProjectTask?>(null) }
@@ -145,9 +153,10 @@ private fun ProjectCanvasDockContent(
     LaunchedEffect(initialSelectionId) {
         if (initialSelectionId != null) selectedWorkflowTaskId = initialSelectionId
     }
-    LaunchedEffect(workflow.tasks, selectedWorkflowTaskId) {
+    LaunchedEffect(loadedWorkflow?.tasks, selectedWorkflowTaskId) {
+        val loaded = loadedWorkflow ?: return@LaunchedEffect
         val selected = selectedWorkflowTaskId ?: return@LaunchedEffect
-        if (workflow.tasks.none { it.id == selected }) selectedWorkflowTaskId = null
+        if (loaded.tasks.none { it.id == selected }) selectWorkflowTask(null)
     }
 
     val unreadWorkflowTaskIds = remember(projectTasks) {
@@ -199,7 +208,7 @@ private fun ProjectCanvasDockContent(
                         onCollapsedTaskIdsChange = { ids ->
                             onUpdateWorkspace { it.copy(collapsedWorkflowTaskIds = ids) }
                         },
-                        onSelectTask = { selectedWorkflowTaskId = it },
+                        onSelectTask = { selectWorkflowTask(it) },
                         onNewSpec = {
                             editingSpec = null
                             specPrefillTitle = ""
@@ -249,7 +258,7 @@ private fun ProjectCanvasDockContent(
                             ) {
                                 scope.launch {
                                     services.projectWorkflows.deleteTask(task.id, cascade = hasChildren)
-                                    selectedWorkflowTaskId = null
+                                    selectWorkflowTask(null)
                                 }
                             }
                         },
@@ -343,7 +352,7 @@ private fun ProjectCanvasDockContent(
                 editingSpec = null
                 specPrefillTitle = ""
                 specPrefillBrief = ""
-                selectedWorkflowTaskId = id
+                selectWorkflowTask(id)
                 if (canvas == ProjectCanvas.Kanban) {
                     onOpenCanvas(project.id, ProjectCanvas.Tasks, id)
                 }
@@ -360,7 +369,7 @@ private fun ProjectCanvasDockContent(
             onDismiss = { buildEditor = null },
         ) { id ->
             buildEditor = null
-            selectedWorkflowTaskId = id
+            selectWorkflowTask(id)
         }
     }
     if (profilesOpen) {

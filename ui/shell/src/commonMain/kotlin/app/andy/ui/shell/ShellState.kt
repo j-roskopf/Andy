@@ -431,6 +431,27 @@ internal class ShellState(
         }
     }
 
+    /** Persists the selected workflow task/artifact for an existing project canvas tab. */
+    fun updateProjectCanvasSelection(
+        projectId: String,
+        canvas: ProjectCanvas,
+        selectionId: String?,
+    ) {
+        val matches: (DockTab) -> Boolean = { tab ->
+            tab.kind == DockTabKind.ProjectCanvas &&
+                tab.projectId == projectId &&
+                tab.projectCanvasKey == canvas.key
+        }
+        if (docks.right.tabs.none(matches)) return
+        docks = docks.update(DockPlacement.Right) { pane ->
+            pane.copy(
+                tabs = pane.tabs.map { tab ->
+                    if (matches(tab)) tab.copy(projectSelectionId = selectionId) else tab
+                },
+            )
+        }
+    }
+
     /** Closes this project's project-canvas tabs; chat itself stays visible on the left. */
     fun closeActiveProjectCanvas(projectId: String) {
         val pane = docks.right

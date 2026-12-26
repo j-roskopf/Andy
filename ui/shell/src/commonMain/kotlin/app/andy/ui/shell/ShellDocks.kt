@@ -812,6 +812,7 @@ internal fun ShellDockDrawer(
     actionsConfig: ActionsConfig = ActionsConfig(),
     onActionsConfigChange: (ActionsConfig) -> Unit = {},
     onOpenProjectCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit = { _, _, _ -> },
+    onProjectCanvasSelectionChange: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit = { _, _, _ -> },
     onNotifyTerminalRun: (String) -> Unit = {},
     onStartSideChat: (tabId: String, prompt: String, launch: SideChatLaunchConfig) -> Unit = { _, _, _ -> },
     sideChatLaunchingIds: Set<String> = emptySet(),
@@ -1279,6 +1280,9 @@ internal fun ShellDockDrawer(
                             viewedAgentTaskId = viewedAgentTaskId,
                             initialSelectionId = active.projectSelectionId,
                             onOpenCanvas = onOpenProjectCanvas,
+                            onSelectionChange = { selectionId ->
+                                onProjectCanvasSelectionChange(projectId, canvas, selectionId)
+                            },
                             onNotifyTerminalRun = onNotifyTerminalRun,
                             modifier = Modifier.fillMaxSize(),
                         )
