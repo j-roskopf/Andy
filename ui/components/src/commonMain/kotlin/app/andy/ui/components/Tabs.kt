@@ -260,14 +260,6 @@ fun TabBarRow(
                             else Modifier,
                         ),
                 ) {
-                    if (hasDivider && indicatorReady && selectedBounds != null) {
-                        FolderTabIndicator(
-                            leftPx = leftAnim.value,
-                            widthPx = widthAnim.value,
-                            height = tabHeight,
-                            maskBaseline = true,
-                        )
-                    }
                     Row(
                         Modifier
                             .then(if (layout == TabListLayout.Fill) Modifier.fillMaxWidth() else Modifier)
@@ -412,7 +404,11 @@ fun RowScope.TabBarItem(
         Color.White.copy(alpha = 0.06f)
     }
     val textColor by animateColorAsState(
-        targetValue = if (selected) accent else TextSecondary,
+        targetValue = when {
+            selected -> TextPrimary
+            hovered -> TextPrimary
+            else -> TextSecondary
+        },
         animationSpec = AndyMotion.standardTween(),
         label = "tabText",
     )
@@ -460,7 +456,7 @@ fun RowScope.TabBarItem(
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(hoverOverlay, RoundedCornerShape(AndyRadius.Control)),
+                    .background(AndyColors.SurfaceHover, RoundedCornerShape(6.dp)),
             )
         }
         // Width comes from label intrinsic size — avoid matchParentSize on this Row or
@@ -469,7 +465,7 @@ fun RowScope.TabBarItem(
             Modifier
                 .then(if (layout == TabListLayout.Fill) Modifier.fillMaxWidth() else Modifier)
                 .height(tabHeight)
-                .padding(horizontal = AndySpace.Space3),
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (layout == TabListLayout.Fill) {
                 Arrangement.Center
@@ -495,9 +491,9 @@ fun RowScope.TabBarItem(
                     textStyle = TextStyle(
                         color = TextPrimary,
                         fontFamily = DisplayFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                     ),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -510,9 +506,9 @@ fun RowScope.TabBarItem(
                     Text(
                         label,
                         fontFamily = DisplayFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -523,9 +519,9 @@ fun RowScope.TabBarItem(
                         label,
                         color = textColor,
                         fontFamily = DisplayFont,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -535,20 +531,18 @@ fun RowScope.TabBarItem(
             }
             trailing?.invoke(hovered)
         }
-        // Panel strips (no baseline) use the classic accent underline instead of a folder wrap.
-        if (!hasDivider) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = AndySpace.Space3)
-                    .height(2.dp)
-                    .background(
-                        if (selected) accent else Color.Transparent,
-                        RoundedCornerShape(AndyRadius.Pill),
-                    ),
-            )
-        }
+        // Tabs: quiet label, foreground weight lift, 2px action-blue underline.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+                .height(2.dp)
+                .background(
+                    if (selected) accent else Color.Transparent,
+                    RoundedCornerShape(AndyRadius.Pill),
+                ),
+        )
     }
 }
 
@@ -569,7 +563,7 @@ fun SegmentedControl(
     Row(
         modifier
             .clip(outerShape)
-            .background(tokens.neutralFill, outerShape)
+            .background(AndyColors.SurfaceRaised, outerShape)
             .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -579,17 +573,17 @@ fun SegmentedControl(
                 label,
                 color = if (selected) TextPrimary else TextSecondary,
                 fontFamily = DisplayFont,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 modifier = Modifier
                     .clip(segmentShape)
                     .background(
-                        if (selected) AndyColors.SurfaceRaised else Color.Transparent,
+                        if (selected) AndyColors.SurfaceSelected else Color.Transparent,
                         segmentShape,
                     )
                     .clickable { onSelect(index) }
-                    .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space1),
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
             )
         }
     }

@@ -26,10 +26,11 @@ import app.andy.ui.theme.AndyLayout
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.TextPrimary
+import app.andy.ui.theme.TextSecondary
 import app.andy.ui.theme.andyPressScale
 import app.andy.ui.theme.andyTokens
 
-/** Primary filled CTA — Astryx `variant="primary"`. */
+/** Primary filled CTA — single blue action accent. */
 @Composable
 fun Button(
     onClick: () -> Unit,
@@ -37,7 +38,7 @@ fun Button(
     enabled: Boolean = true,
     shape: Shape = AndyShape.Interactive,
     colors: ButtonColors = primaryButtonColors(),
-    contentPadding: PaddingValues = PaddingValues(horizontal = AndySpace.Space3, vertical = 0.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -56,7 +57,7 @@ fun Button(
     )
 }
 
-/** Secondary filled action — Astryx `variant="secondary"`. */
+/** Secondary quiet filled action — compact outline/secondary control. */
 @Composable
 fun OutlinedButton(
     onClick: () -> Unit,
@@ -66,7 +67,7 @@ fun OutlinedButton(
     shape: Shape = AndyShape.Interactive,
     colors: ButtonColors = secondaryButtonColors(),
     border: BorderStroke? = null,
-    contentPadding: PaddingValues = PaddingValues(horizontal = AndySpace.Space3, vertical = 0.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -95,7 +96,7 @@ fun OutlinedButton(
     )
 }
 
-/** Quiet text action — no container, accent or primary text on hover semantics via M3. */
+/** Quiet text action — no container, primary text on hover semantics via M3. */
 @Composable
 fun TextButton(
     onClick: () -> Unit,
@@ -103,10 +104,10 @@ fun TextButton(
     enabled: Boolean = true,
     shape: Shape = AndyShape.Interactive,
     colors: ButtonColors = ButtonDefaults.textButtonColors(
-        contentColor = MaterialTheme.colorScheme.primary,
+        contentColor = TextPrimary,
         disabledContentColor = AndyColors.TextDisabled,
     ),
-    contentPadding: PaddingValues = PaddingValues(horizontal = AndySpace.Space3, vertical = 0.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -132,7 +133,7 @@ fun GhostButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = AndyShape.Interactive,
-    contentPadding: PaddingValues = PaddingValues(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     content: @Composable RowScope.() -> Unit,
 ) {
@@ -148,7 +149,7 @@ fun GhostButton(
         shape = shape,
         colors = ButtonDefaults.textButtonColors(
             containerColor = Color.Transparent,
-            contentColor = TextPrimary,
+            contentColor = TextSecondary,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = AndyColors.TextDisabled,
         ),
@@ -158,7 +159,7 @@ fun GhostButton(
     )
 }
 
-/** Square icon-only control — Astryx IconButton (ghost, md = 32dp). */
+/** Square icon-only control — ghost icon button (28dp). */
 @Composable
 fun IconButton(
     onClick: () -> Unit,
@@ -172,7 +173,7 @@ fun IconButton(
     androidx.compose.material3.Button(
         onClick = onClick,
         modifier = modifier
-            .size(AndyLayout.ControlHeightMd)
+            .size(AndyLayout.ToolbarButtonSize)
             .then(
                 if (contentDescription != null) {
                     Modifier.semantics { this.contentDescription = contentDescription }
@@ -185,7 +186,7 @@ fun IconButton(
         shape = shape,
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            contentColor = TextPrimary,
+            contentColor = TextSecondary,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = AndyColors.TextDisabled,
         ),
@@ -211,11 +212,10 @@ fun primaryButtonColors(): ButtonColors {
 
 @Composable
 fun secondaryButtonColors(): ButtonColors {
-    val tokens = andyTokens()
     return ButtonDefaults.buttonColors(
-        containerColor = tokens.neutralFill,
+        containerColor = AndyColors.SurfaceRaised,
         contentColor = TextPrimary,
-        disabledContainerColor = AndyColors.PaneBg,
+        disabledContainerColor = AndyColors.SurfaceHover,
         disabledContentColor = AndyColors.TextDisabled,
     )
 }

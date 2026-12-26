@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,14 +67,14 @@ fun PowerSearchField(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = AndySpace.Space2, vertical = AndySpace.Space1),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("⌕", color = TextSecondary.copy(alpha = 0.7f), fontSize = 14.sp)
+        LucideIcon(Lucide.Search, AndyColors.TextTertiary, androidx.compose.ui.Modifier.size(14.dp))
         Text(
             placeholder,
-            color = TextSecondary.copy(alpha = 0.66f),
+            color = AndyColors.TextTertiary,
             fontFamily = DisplayFont,
             fontSize = 13.sp,
             modifier = Modifier.weight(1f),
@@ -81,7 +82,7 @@ fun PowerSearchField(
         if (shortcutHint != null) {
             Text(
                 shortcutHint,
-                color = TextSecondary.copy(alpha = 0.45f),
+                color = AndyColors.TextTertiary,
                 fontFamily = MonoFont,
                 fontSize = 10.sp,
             )

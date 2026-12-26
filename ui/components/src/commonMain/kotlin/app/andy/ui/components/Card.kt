@@ -45,7 +45,7 @@ fun Card(
     shape: Shape = AndyShape.Sheet,
     backgroundColor: Color? = null,
     borderColor: Color? = null,
-    contentPadding: PaddingValues = PaddingValues(AndySpace.Space5),
+    contentPadding: PaddingValues = PaddingValues(AndySpace.Space4),
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit,
 ) {

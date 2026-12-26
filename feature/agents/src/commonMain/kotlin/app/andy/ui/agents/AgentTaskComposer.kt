@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import app.andy.ui.theme.AndyLayout
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalTextStyle
@@ -199,25 +200,18 @@ fun AgentTaskComposerPane(
         if (backgroundUri.isNotBlank()) {
             NewChatBackground(uri = backgroundUri, modifier = Modifier.fillMaxSize())
         }
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .then(
-                        if (projectContext != null) {
-                            Modifier.padding(horizontal = AndySpace.Space4)
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .weight(1f),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (form.hasAvailableProvider) {
-                    AgentMark(form.state.agent)
-                }
-                Spacer(Modifier.height(16.dp))
                 Text(
                     if (form.hasAvailableProvider) {
                         projectContext?.let { "What do you want to work on in ${it.name}?" }
@@ -227,32 +221,41 @@ fun AgentTaskComposerPane(
                     },
                     color = TextPrimary,
                     fontFamily = DisplayFont,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    letterSpacing = (-0.4).sp,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     if (form.hasAvailableProvider) {
-                        "Import thread from provider"
+                        "Start a thread with any configured agent"
                     } else {
                         "Install a supported provider CLI, then refresh the check to start a chat."
                     },
                     color = TextSecondary,
                     fontFamily = DisplayFont,
                     fontSize = 13.sp,
-                    modifier = if (form.hasAvailableProvider) {
-                        Modifier.clickable(role = Role.Button) { importingThread = true }
-                    } else {
-                        Modifier
-                    },
+                    textAlign = TextAlign.Center,
                 )
+                if (form.hasAvailableProvider) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Import thread from provider",
+                        color = AndyColors.TextTertiary,
+                        fontFamily = DisplayFont,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable(role = Role.Button) { importingThread = true },
+                    )
+                }
             }
             AgentCliIssueNotices(
                 statuses = cliStatuses,
                 showUnavailableRefresh = !form.hasAvailableProvider && cliStatuses.isNotEmpty(),
                 onCopyRepairCommand = copyText,
                 onRefresh = { scope.launch { services.agentRuns.refreshCliStatuses() } },
+                modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = AndyLayout.ChatContentMaxWidth).fillMaxWidth(),
             )
             AgentChatComposer(
                 form = form,
@@ -266,6 +269,10 @@ fun AgentTaskComposerPane(
                         form.clearPrompt()
                     }
                 },
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = AndyLayout.ChatContentMaxWidth)
+                    .fillMaxWidth(),
             )
         }
     }
@@ -788,6 +795,7 @@ private fun AgentChatComposer(
     voiceShortcut: KeyCombo?,
     dictationActive: Boolean,
     onSubmit: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val state = form.state
     val clipboard = LocalClipboard.current
@@ -861,7 +869,7 @@ private fun AgentChatComposer(
     }
 
     Column(
-        Modifier.fillMaxWidth(),
+        modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
     ) {
         ChatComposerLayout(
@@ -964,7 +972,7 @@ private fun AgentChatComposer(
                         maxLines = 7,
                         enabled = hasAvailableProvider,
                         modifier = Modifier.fillMaxWidth()
-                            .heightIn(min = 72.dp, max = 180.dp)
+                            .heightIn(min = 56.dp, max = 180.dp)
                             .composerOpenLinks(state.promptValue.text, promptLayout)
                             .onVoiceDictationShortcut(voiceShortcut, voiceController)
                             .onPreviewKeyEvent { event ->
@@ -1021,7 +1029,7 @@ private fun AgentChatComposer(
                                     state.imageDragActive -> "Release to attach images"
                                     state.imagePaths.isNotEmpty() || state.attachments.isNotEmpty() ->
                                         "Add a message, or send the attachments"
-                                    else -> "Ask me anything…"
+                                    else -> "Ask anything..."
                                 },
                                 highlighted = state.imageDragActive,
                             )

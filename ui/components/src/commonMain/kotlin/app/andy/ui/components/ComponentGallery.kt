@@ -136,7 +136,7 @@ fun ComponentGallery(modifier: Modifier = Modifier) {
                         modifier = Modifier.fillMaxWidth(),
                         colors = fieldColors(),
                         chromeStyle = FieldChromeStyle.Borderless,
-                        placeholder = { ComposerPlaceholderHint("Ask me anything…") },
+                        placeholder = { ComposerPlaceholderHint("Ask anything...") },
                     )
                 },
                 bottomBarLeading = {

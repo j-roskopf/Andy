@@ -42,33 +42,36 @@ actual fun ConfirmationDialog(
         resizable = false,
         alwaysOnTop = true,
     ) {
-        ApplyMacWindowChrome(Panel)
+        val dialogSurface = app.andy.ui.theme.AndyColors.SurfacePopover
+        ApplyMacWindowChrome(dialogSurface)
         Surface(
             modifier = Modifier.fillMaxSize(),
-            color = Panel,
+            color = dialogSurface,
             shape = RoundedCornerShape(0.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(
-                        start = 24.dp,
-                        end = 24.dp,
-                        top = 24.dp + macTitleBarContentInset,
-                        bottom = 24.dp,
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 20.dp + macTitleBarContentInset,
+                        bottom = 20.dp,
                     ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     confirmation.title,
                     color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    letterSpacing = (-0.2).sp,
                 )
                 Text(
                     confirmation.message,
                     color = TextSecondary,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Row(

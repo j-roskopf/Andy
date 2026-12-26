@@ -50,10 +50,12 @@ import app.andy.ui.components.TextButton
 import app.andy.ui.components.TopNav
 import app.andy.ui.components.TopNavHeading
 import app.andy.ui.components.accentTextButtonColors
+import app.andy.ui.components.bottomBorder
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndyColors
 import app.andy.ui.theme.AndyLayout
 import app.andy.ui.theme.AndySpace
+import app.andy.ui.theme.PaneDividerTint
 import app.andy.ui.theme.Cyan
 import app.andy.ui.theme.DisplayFont
 import app.andy.ui.theme.Green
@@ -156,7 +158,7 @@ internal fun TopChrome(
         }
         ?: "No device selected"
 
-    Column(Modifier.fillMaxWidth().background(AndyColors.ContentBg)) {
+    Column(Modifier.fillMaxWidth().background(AndyColors.ContentBg).bottomBorder(PaneDividerTint)) {
         TopNav(
             modifier = Modifier.fillMaxWidth(),
             heading = {

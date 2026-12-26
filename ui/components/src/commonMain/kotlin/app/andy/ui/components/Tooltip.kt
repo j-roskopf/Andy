@@ -64,7 +64,7 @@ fun Tooltip(
         visible = true
     }
     val gapPx = with(LocalDensity.current) { 6.dp.roundToPx() }
-    val shape = RoundedCornerShape(AndyRadius.Menu)
+    val shape = RoundedCornerShape(6.dp)
     val tooltipBackground = if (AndyColors.isLight) Color(0xFF111112) else Color(0xFFF1F4F7)
     val tooltipForeground = if (AndyColors.isLight) Color(0xFFF1F4F7) else Color(0xFF111112)
     Box(modifier.hoverable(interactionSource)) {
@@ -88,8 +88,8 @@ fun Tooltip(
                         color = tooltipForeground,
                         fontFamily = DisplayFont,
                         fontWeight = FontWeight.Normal,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
                     )
                 }
             }

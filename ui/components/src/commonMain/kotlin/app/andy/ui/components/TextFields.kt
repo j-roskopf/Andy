@@ -101,7 +101,7 @@ fun TextField(
     val insetRingColor = when {
         !enabled || isError -> null
         focused -> tokens.accentMuted
-        hovered && !focused -> AndyColors.BorderEmphasized.copy(alpha = 0.30f)
+        hovered && !focused -> AndyColors.BorderEmphasized.copy(alpha = 0.55f)
         else -> null
     }
 
@@ -227,6 +227,8 @@ fun TextField(
 @Composable
 private fun defaultFieldTextStyle(): TextStyle = MaterialTheme.typography.bodyMedium.copy(
     fontFamily = DisplayFont,
+    fontSize = 14.sp,
+    lineHeight = 20.sp,
     color = TextPrimary,
 )
 
@@ -292,8 +294,8 @@ private fun FieldDecoration(
         Modifier
             .fillMaxWidth()
             .padding(
-                horizontal = AndySpace.Space2,
-                vertical = if (singleLine) AndySpace.Space1 else AndySpace.Space2,
+                horizontal = 10.dp,
+                vertical = if (singleLine) 6.dp else 8.dp,
             ),
         contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
     ) {

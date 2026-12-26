@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -207,6 +208,8 @@ private enum class ProjectCanvas(val label: String) {
 
 private const val RecentSessionsPerProject = 5
 private const val ShowMoreSessionsIncrement = 20
+private val ProjectNavigatorWidth = 208.dp
+private val ProjectNavigatorTopStrip = 44.dp
 
 /**
  * How long the outgoing project list is held after a host switch reports success. Only a release
@@ -852,26 +855,12 @@ private fun ProjectCockpit(
                     }
                 } else {
                     WorkspaceCanvas(Modifier.widthIn(min = chatMinWidth).weight(1f).fillMaxHeight()) {
-                        Column(Modifier.fillMaxSize()) {
-                        ProjectChatToolbar(
-                            project = current,
-                            canvas = canvas,
-                            tasksNeedAttention = projectTasks.any { task ->
-                                task.workflowTaskId != null && task.status == AgentStatus.Blocked
-                            },
-                            tasksWorking = current.id in activeWorkflowProjectIds,
-                            tasksUnread = current.id in unreadWorkflowProjectIds,
-                            onCanvasChange = {
-                                canvas = it
-                                if (it != ProjectCanvas.Tasks) selectedWorkflowTaskId = null
-                            },
-                            tabTrailing = {},
-                        )
+                        Box(Modifier.fillMaxSize()) {
                         Box(
                             Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(top = AndySpace.Space3)
+                                .fillMaxSize()
+                                // Reserve the top strip for the floating navigator pill.
+                                .padding(top = ProjectNavigatorTopStrip)
                                 .testTag(
                                     when (canvas) {
                                         ProjectCanvas.Chat -> "project-chat-pane"
@@ -1089,6 +1078,22 @@ private fun ProjectCockpit(
                                 )
                             }
                         }
+                        ProjectChatToolbar(
+                            project = current,
+                            canvas = canvas,
+                            tasksNeedAttention = projectTasks.any { task ->
+                                task.workflowTaskId != null && task.status == AgentStatus.Blocked
+                            },
+                            tasksWorking = current.id in activeWorkflowProjectIds,
+                            tasksUnread = current.id in unreadWorkflowProjectIds,
+                            onCanvasChange = {
+                                canvas = it
+                                if (it != ProjectCanvas.Tasks) selectedWorkflowTaskId = null
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 12.dp),
+                        )
                         }
                     }
                 }
@@ -1415,7 +1420,7 @@ private fun ProjectsSidebarHeader(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = AndySpace.Space1),
+            .padding(horizontal = AndySpace.Space1, vertical = AndySpace.Space1),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -1423,15 +1428,15 @@ private fun ProjectsSidebarHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Repositories",
-                color = TextSecondary,
+                "Projects",
+                color = TextPrimary,
                 fontFamily = DisplayFont,
-                fontWeight = FontWeight.Normal,
-                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 SearchGlyphButton(
                     active = false,
@@ -1482,8 +1487,8 @@ private fun HeaderGlyphButton(
 ) {
     Box(
         Modifier
-            .size(24.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .size(28.dp)
+            .clip(AndyShape.Interactive)
             .hoverable(interactionSource)
             .clickable(onClick = onClick)
             .semantics {
@@ -1589,10 +1594,10 @@ private fun OtherHostProjectSidebarRow(
             Modifier
                 .fillMaxWidth()
                 .clip(AndyShape.Row)
-                .background(if (hovered) AndyColors.SurfaceSelected.copy(alpha = 0.5f) else Color.Transparent)
+                .background(if (hovered) AndyColors.SurfaceHover else Color.Transparent)
                 .hoverable(interactionSource)
                 .clickable(enabled = !connecting, onClick = onClick)
-                .padding(horizontal = AndySpace.Space2, vertical = AndySpace.Space1),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
         ) {
@@ -1613,8 +1618,8 @@ private fun OtherHostProjectSidebarRow(
                 Text(
                     row.hostLabel,
                     color = TextSecondary.copy(alpha = 0.6f * fade),
-                    fontFamily = MonoFont,
-                    fontSize = 10.sp,
+                    fontFamily = DisplayFont,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1696,17 +1701,17 @@ private fun ProjectMonogram(
 ) {
     Box(
         modifier
-            .size(30.dp)
-            .clip(AndyShape.Row)
-            .background(if (selected) Cyan.copy(alpha = 0.18f) else AndyColors.SurfaceHover),
+            .size(24.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) AndyColors.OrangeSubtle else AndyColors.SurfaceHover),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             name.firstOrNull()?.uppercase() ?: "?",
-            color = if (selected) Cyan else TextSecondary,
+            color = if (selected) AndyColors.Orange else TextSecondary,
             fontFamily = MonoFont,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
         )
     }
 }
@@ -1771,23 +1776,30 @@ private fun ProjectSessionGroup(
             Modifier
                 .fillMaxWidth()
                 .clip(AndyShape.Row)
-                .background(if (selected && selectedSessionId == null) AndyColors.SurfaceSelected else Color.Transparent)
+                .background(
+                    when {
+                        selected && selectedSessionId == null -> AndyColors.SurfaceSelected
+                        hovered -> AndyColors.SurfaceHover
+                        else -> Color.Transparent
+                    },
+                )
                 .hoverable(interactionSource)
                 .clickable(onClick = onToggleProject)
-                .padding(horizontal = AndySpace.Space2, vertical = AndySpace.Space1),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ProjectFolderGlyph(expanded = !sessionsCollapsed)
+            ProjectMonogram(project.name, selected = selected)
             Column(
                 Modifier.weight(1f),
             ) {
                 Text(
                     project.name,
-                    color = if (selected) TextPrimary else TextSecondary,
+                    color = if (selected) TextPrimary else TextPrimary.copy(alpha = 0.86f),
                     fontFamily = DisplayFont,
                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                     fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1818,8 +1830,8 @@ private fun ProjectSessionGroup(
             exit = fadeOut(tween(90)) + shrinkVertically(tween(140)),
         ) {
             Column(
-                Modifier.padding(start = AndySpace.Space3),
-                verticalArrangement = Arrangement.spacedBy(0.dp),
+                Modifier.padding(start = 4.dp, top = 1.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
                 val prioritySessions = if (pinPriority) sessions.filter { it.isPriorityChat() } else emptyList()
                 val restSessions = if (pinPriority) sessions.filterNot { it.isPriorityChat() } else sessions
@@ -1928,9 +1940,6 @@ private fun ProjectSessionRow(
                 task.status == AgentStatus.Blocked -> {
                     { StatusTag("blocked", Red) }
                 }
-                task.worktreePath != null || task.branchName != null -> {
-                    { WorktreeBranchGlyph() }
-                }
                 else -> null
             },
             modifier = Modifier
@@ -1950,9 +1959,7 @@ private fun ProjectSessionRow(
                 },
             endOverlay = { hovered ->
                 SessionRowEndOverlay(
-                    task = task,
                     hovered = hovered,
-                    selected = selected,
                     onDelete = onDelete,
                 )
             },
@@ -1998,42 +2005,20 @@ private fun ProjectSessionRow(
 
 @Composable
 private fun SessionRowEndOverlay(
-    task: AgentTask,
     hovered: Boolean,
-    selected: Boolean,
     onDelete: () -> Unit,
 ) {
-    // The idle worktree glyph is rendered via trailing (layout space). The overlay is
-    // hover-only chrome (agent pill + delete), so hovering never shifts the row's content.
+    // The caller swaps this into the age slot, so the delete control replaces the timestamp
+    // instead of covering nearby row content.
     if (!hovered) return
-
-    val scrimColor = if (selected) AndyColors.SurfaceSelected else AndyColors.SurfaceHover
-    // Fade the age out, then a solid gap, then icons — so chrome never sits against the title/age.
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .width(16.dp)
-                .height(20.dp)
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color.Transparent, scrimColor),
-                    ),
-                ),
-        )
-        Row(
-            Modifier
-                .background(scrimColor)
-                .padding(start = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
-        ) {
-            // 14.dp matches kanban chips; overlay so hover never shifts the row.
-            AgentPillIcon(task.agent, Modifier.size(14.dp))
-            SessionRowDeleteButton(onClick = onDelete)
-        }
-    }
+    SessionRowDeleteButton(onClick = onDelete)
 }
 
+/**
+ * Floating project navigator. Collapsed, it is a compact pill in the top-right strip; when
+ * opened it becomes a small card of project destinations like a workspace details popover.
+ * Selecting a destination navigates and collapses the card so chat content stays unobstructed.
+ */
 @Composable
 private fun ProjectChatToolbar(
     project: ActionProject,
@@ -2042,64 +2027,235 @@ private fun ProjectChatToolbar(
     tasksWorking: Boolean,
     tasksUnread: Boolean,
     onCanvasChange: (ProjectCanvas) -> Unit,
-    tabTrailing: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
     var githubUrl by remember(project.contextDir) { mutableStateOf<String?>(null) }
     LaunchedEffect(project.contextDir) {
         githubUrl = detectGithubRepositoryUrl(project.contextDir)
     }
+    // Starts collapsed; only explicit header/pill clicks change the state.
+    var expanded by remember { mutableStateOf(false) }
+    val surface = AndyColors.SurfacePopover
+    val shape = RoundedCornerShape(AndyRadius.Sheet)
+    val hasTaskBadge = tasksNeedAttention || tasksWorking || tasksUnread
 
-    TabBarRow(
-        modifier = Modifier.fillMaxWidth(),
-        scrollTabs = true,
-        trailing = tabTrailing,
-    ) {
-        ProjectCanvas.entries.forEach { item ->
-            val showTasksBadge = item == ProjectCanvas.Tasks &&
-                (tasksNeedAttention || tasksWorking || tasksUnread)
-            TabBarItem(
-                label = item.label,
-                selected = item == canvas,
-                onClick = { onCanvasChange(item) },
-                trailing = if (showTasksBadge) {
-                    {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
-                        ) {
-                            if (tasksNeedAttention) {
-                                Box(
-                                    Modifier
-                                        .size(6.dp)
-                                        .background(Red, CircleShape)
-                                        .semantics { contentDescription = "Task waiting for input" },
-                                )
-                            }
-                            if (tasksWorking) {
-                                ProjectActivityIndicator(12.dp)
-                            }
-                            if (tasksUnread) {
-                                UnreadDot(
-                                    Modifier.semantics { contentDescription = "Unread completed stage" },
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    null
-                },
-            )
+    Box(modifier) {
+        if (!expanded) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(surface)
+                    .border(1.dp, PaneDividerTint, RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) { expanded = true }
+                    .semantics { contentDescription = "Open project navigation" }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                LucideIcon(projectCanvasIcon(canvas), TextSecondary, Modifier.size(14.dp))
+                Text(
+                    canvas.label,
+                    color = TextPrimary,
+                    fontFamily = DisplayFont,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                )
+                if (canvas == ProjectCanvas.Tasks && hasTaskBadge) {
+                    ProjectNavTaskBadges(
+                        tasksNeedAttention = tasksNeedAttention,
+                        tasksWorking = tasksWorking,
+                        tasksUnread = tasksUnread,
+                    )
+                }
+                LucideIcon(Lucide.ChevronDown, TextSecondary, Modifier.size(12.dp))
+            }
+        } else {
+            Column(
+                Modifier
+                    .width(ProjectNavigatorWidth)
+                    .shadow(16.dp, shape, clip = false)
+                    .clip(shape)
+                    .background(surface)
+                    .border(1.dp, PaneDividerTint, shape)
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(AndyShape.Interactive)
+                        .clickable(role = Role.Button) { expanded = false }
+                        .semantics { contentDescription = "Close project navigation" }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LucideIcon(Lucide.Folder, TextPrimary, Modifier.size(14.dp))
+                    Text(
+                        project.name,
+                        color = TextPrimary,
+                        fontFamily = DisplayFont,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    LucideIcon(Lucide.ChevronUp, TextSecondary, Modifier.size(12.dp))
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .height(1.dp)
+                        .background(PaneDividerTint),
+                )
+                ProjectCanvas.entries.forEach { item ->
+                    val selected = item == canvas
+                    ProjectNavEntry(
+                        label = item.label,
+                        icon = projectCanvasIcon(item),
+                        selected = selected,
+                        showTasksBadge = item == ProjectCanvas.Tasks && hasTaskBadge,
+                        tasksNeedAttention = tasksNeedAttention,
+                        tasksWorking = tasksWorking,
+                        tasksUnread = tasksUnread,
+                        onClick = {
+                            if (!selected) onCanvasChange(item)
+                        },
+                    )
+                }
+                githubUrl?.let { url ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .height(1.dp)
+                            .background(PaneDividerTint),
+                    )
+                    ProjectNavEntry(
+                        label = "GitHub",
+                        icon = Lucide.ExternalLink,
+                        selected = false,
+                        showTasksBadge = false,
+                        tasksNeedAttention = false,
+                        tasksWorking = false,
+                        tasksUnread = false,
+                        onClick = {
+                            uriHandler.openUri(url)
+                        },
+                    )
+                }
+            }
         }
-        githubUrl?.let { url ->
-            TabBarItem(
-                label = "GitHub",
-                selected = false,
-                onClick = { uriHandler.openUri(url) },
-                trailing = { ExternalLinkTabIcon() },
+    }
+}
+
+@Composable
+private fun ProjectNavEntry(
+    label: String,
+    icon: String,
+    selected: Boolean,
+    showTasksBadge: Boolean,
+    tasksNeedAttention: Boolean,
+    tasksWorking: Boolean,
+    tasksUnread: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember(label) { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .clip(AndyShape.Interactive)
+            .background(
+                when {
+                    selected -> AndyColors.SurfaceSelected
+                    hovered -> AndyColors.SurfaceHover
+                    else -> Color.Transparent
+                },
+                AndyShape.Interactive,
+            )
+            .hoverable(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        LucideIcon(
+            icon,
+            if (selected) TextPrimary else TextSecondary,
+            Modifier.size(14.dp),
+        )
+        Text(
+            label,
+            color = if (selected) TextPrimary else TextSecondary,
+            fontFamily = DisplayFont,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (showTasksBadge) {
+            ProjectNavTaskBadges(
+                tasksNeedAttention = tasksNeedAttention,
+                tasksWorking = tasksWorking,
+                tasksUnread = tasksUnread,
             )
         }
     }
+}
+
+@Composable
+private fun ProjectNavTaskBadges(
+    tasksNeedAttention: Boolean,
+    tasksWorking: Boolean,
+    tasksUnread: Boolean,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
+    ) {
+        if (tasksNeedAttention) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .background(Red, CircleShape)
+                    .semantics { contentDescription = "Task waiting for input" },
+            )
+        }
+        if (tasksWorking) {
+            ProjectActivityIndicator(12.dp)
+        }
+        if (tasksUnread) {
+            UnreadDot(
+                Modifier.semantics { contentDescription = "Unread completed stage" },
+            )
+        }
+    }
+}
+
+private fun projectCanvasIcon(canvas: ProjectCanvas): String = when (canvas) {
+    ProjectCanvas.Chat -> Lucide.MessageSquare
+    ProjectCanvas.Timeline -> Lucide.AlignJustify
+    ProjectCanvas.Tasks -> Lucide.Check
+    ProjectCanvas.Artifacts -> Lucide.Folder
+    ProjectCanvas.Automations -> Lucide.RefreshCw
+    ProjectCanvas.Kanban -> Lucide.LayoutGrid
+    ProjectCanvas.Runbook -> Lucide.FileText
+    ProjectCanvas.Scratchpad -> Lucide.Pencil
+    ProjectCanvas.Worktrees -> Lucide.GitBranch
 }
 
 @Composable

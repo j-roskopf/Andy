@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -39,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.andy.rememberCopyText
+import app.andy.ui.theme.AndyColors
 import app.andy.ui.theme.AndyRadius
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
@@ -62,9 +62,11 @@ enum class ChatBubbleGroup {
 }
 
 /**
- * Airtable ChatMessageBubble — quiet full-width user turns and open assistant prose.
+ * Conversation turn.
  *
- * Optional metadata is always shown under the bubble when set.
+ * User turns sit right-aligned in a `rounded-2xl` message-surface bubble capped at 80%;
+ * assistant turns are open prose on the canvas with no container. Optional metadata sits
+ * just under the bubble in quiet 11sp type.
  */
 @Composable
 fun ChatMessageBubble(
@@ -79,70 +81,47 @@ fun ChatMessageBubble(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = andyTokens()
+    val ghost = variant == ChatBubbleVariant.Ghost || sender == ChatBubbleSender.Assistant
     val background = when {
-        variant == ChatBubbleVariant.Ghost -> Color.Transparent
+        ghost -> Color.Transparent
         sender == ChatBubbleSender.User -> tokens.palette.neutral750
         sender == ChatBubbleSender.System -> tokens.neutralFill
         else -> tokens.palette.surfaceRaised
     }
     val shape = chatBubbleShape(group, alignEnd)
     val widthModifier = when {
-        sender == ChatBubbleSender.User -> Modifier.fillMaxWidth()
-        alignEnd -> Modifier.widthIn(max = 640.dp)
-        variant == ChatBubbleVariant.Ghost -> Modifier.fillMaxWidth()
+        ghost -> Modifier.fillMaxWidth()
+        sender == ChatBubbleSender.User -> Modifier.widthIn(max = 560.dp)
         else -> Modifier.fillMaxWidth(0.85f)
     }
     val groupPullUp = when (group) {
         ChatBubbleGroup.Middle, ChatBubbleGroup.Last -> -ChatBubbleGroupPullUp
         else -> 0.dp
     }
-    // Keep content clear of the compact curve. Metadata sits outside the bubble, so bottom
-    // padding stays full even when a copy/timestamp row follows.
-    // Ghost assistant turns sit flush left so tool/thinking asides can indent past them.
-    val horizontalPad = AndySpace.Space4
-    val startPad = if (variant == ChatBubbleVariant.Ghost) 0.dp else horizontalPad
-    val verticalPadding = when (group) {
-        ChatBubbleGroup.First -> PaddingValues(
-            start = startPad,
-            end = horizontalPad,
-            top = AndySpace.Space3,
-            bottom = AndySpace.Space2,
-        )
-        ChatBubbleGroup.Middle -> PaddingValues(
-            start = startPad,
-            end = horizontalPad,
-            top = AndySpace.Space2,
-            bottom = AndySpace.Space2,
-        )
-        ChatBubbleGroup.Last -> PaddingValues(
-            start = startPad,
-            end = horizontalPad,
-            top = AndySpace.Space2,
-            bottom = AndySpace.Space3,
-        )
-        ChatBubbleGroup.Single -> PaddingValues(
-            start = startPad,
-            end = horizontalPad,
-            top = AndySpace.Space3,
-            bottom = AndySpace.Space3,
+    val horizontalPad = if (ghost) 0.dp else 16.dp
+    val verticalPadding = when {
+        ghost -> androidx.compose.foundation.layout.PaddingValues(0.dp)
+        else -> androidx.compose.foundation.layout.PaddingValues(
+            horizontal = horizontalPad,
+            vertical = 12.dp,
         )
     }
     Column(
         modifier.fillMaxWidth(),
         horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
     ) {
-        Column(widthModifier.offset(y = groupPullUp)) {
+        Column(
+            widthModifier.offset(y = groupPullUp),
+            horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
+        ) {
             if (name != null) {
                 Text(
                     name,
                     color = TextSecondary,
                     fontFamily = DisplayFont,
                     fontSize = 12.sp,
-                    lineHeight = 20.sp,
-                    modifier = Modifier.padding(
-                        start = AndySpace.Space3,
-                        bottom = AndySpace.Space1,
-                    ),
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
             Column(
@@ -155,17 +134,13 @@ fun ChatMessageBubble(
                 content = content,
             )
             if (metadata != null) {
-                // Start a touch right of the text inset so time/copy trail the first glyph.
-                // Avoid fillMaxWidth — it used to stretch user bubbles and park the icon far away.
                 Box(
-                    Modifier
-                        .align(Alignment.Start)
-                        .padding(
-                            start = startPad + AndySpace.Space1,
-                            end = horizontalPad,
-                            top = if (alignEnd) 2.dp else 0.dp,
-                            bottom = AndySpace.Space1,
-                        ),
+                    Modifier.padding(
+                        start = if (alignEnd) 0.dp else 2.dp,
+                        end = if (alignEnd) 4.dp else 0.dp,
+                        top = 6.dp,
+                        bottom = 2.dp,
+                    ),
                 ) {
                     metadata()
                 }
@@ -179,8 +154,8 @@ enum class ChatBubbleVariant {
     Ghost,
 }
 
-/** How far middle/last grouped bubbles draw into the previous item. */
-val ChatBubbleGroupPullUp = 10.dp
+/** How far middle/last grouped user turns draw into the previous item. */
+val ChatBubbleGroupPullUp = 2.dp
 
 @Composable
 fun ChatBubbleText(
@@ -194,14 +169,12 @@ fun ChatBubbleText(
         color = TextPrimary,
         fontFamily = DisplayFont,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 22.sp,
         fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
     )
 }
 
-/**
- * Airtable ChatMessageMetadata — `timestamp · footer · status`.
- */
+/** Quiet metadata row — `timestamp · footer · status`. */
 @Composable
 fun ChatMessageMetadata(
     modifier: Modifier = Modifier,
@@ -218,7 +191,7 @@ fun ChatMessageMetadata(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (timestamp != null) {
@@ -248,7 +221,6 @@ fun ChatMessageCopyAction(
         delay(CopiedFeedbackMillis)
         justCopied = false
     }
-    // Material's default 48dp touch target leaves a large empty gap under short bubbles.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Tooltip(text = "Copied", forceVisible = justCopied, delayMillis = 0) {
             Box(
@@ -268,7 +240,7 @@ fun ChatMessageCopyAction(
                 if (justCopied) {
                     LucideIcon(Lucide.Check, Green, Modifier.size(12.dp))
                 } else {
-                    LucideIcon(Lucide.Copy, TextSecondary.copy(alpha = 0.72f), Modifier.size(12.dp))
+                    LucideIcon(Lucide.Copy, AndyColors.TextTertiary, Modifier.size(12.dp))
                 }
             }
         }
@@ -281,40 +253,15 @@ private fun MetaLabel(text: String) {
         text,
         color = TextSecondary,
         fontFamily = DisplayFont,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
     )
 }
 
 @Composable
 private fun MetaDot() {
-    Text("·", color = TextSecondary.copy(alpha = 0.55f), fontSize = 12.sp)
+    Text("·", color = AndyColors.TextTertiary, fontSize = 11.sp)
 }
 
-private fun chatBubbleShape(group: ChatBubbleGroup, alignEnd: Boolean): RoundedCornerShape {
-    val chat = AndyRadius.Chat
-    val compact = AndyRadius.Menu
-    val innerStart = if (alignEnd) chat else compact
-    val innerEnd = if (alignEnd) compact else chat
-    return when (group) {
-        ChatBubbleGroup.Single -> RoundedCornerShape(chat)
-        ChatBubbleGroup.First -> RoundedCornerShape(
-            topStart = chat,
-            topEnd = chat,
-            bottomEnd = innerEnd,
-            bottomStart = innerStart,
-        )
-        ChatBubbleGroup.Middle -> RoundedCornerShape(
-            topStart = innerStart,
-            topEnd = innerEnd,
-            bottomEnd = innerEnd,
-            bottomStart = innerStart,
-        )
-        ChatBubbleGroup.Last -> RoundedCornerShape(
-            topStart = innerStart,
-            topEnd = innerEnd,
-            bottomEnd = chat,
-            bottomStart = chat,
-        )
-    }
-}
+private fun chatBubbleShape(@Suppress("UNUSED_PARAMETER") group: ChatBubbleGroup, @Suppress("UNUSED_PARAMETER") alignEnd: Boolean): RoundedCornerShape =
+    RoundedCornerShape(AndyRadius.Chat)

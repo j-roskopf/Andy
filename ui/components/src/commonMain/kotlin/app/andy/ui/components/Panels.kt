@@ -118,17 +118,17 @@ fun StatusTag(
     val color = accentColor ?: statusTagColor(variant)
     Box(
         modifier
-            .heightIn(min = AndyLayout.ControlHeightXs)
-            .background(color.copy(alpha = 0.12f), AndyShape.Interactive)
-            .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space1),
+            .heightIn(min = 18.dp)
+            .background(color.copy(alpha = 0.13f), AndyShape.Tag)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             color = color,
             fontFamily = DisplayFont,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             softWrap = false,
@@ -205,7 +205,7 @@ fun PanelCard(
     borderColor: Color? = null,
     /** Boxy chrome (composer, header) should pass [AndyShape.Interactive]; cards/menus use [AndyShape.Menu]. */
     shape: Shape = AndyShape.Menu,
-    contentPadding: PaddingValues = PaddingValues(AndySpace.Space5),
+    contentPadding: PaddingValues = PaddingValues(AndySpace.Space4),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(AndySpace.Space4),
     content: @Composable ColumnScope.() -> Unit,
 ) {

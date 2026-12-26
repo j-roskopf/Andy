@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -159,6 +160,7 @@ import app.andy.ui.components.onChatComposerPaste
 import app.andy.ui.components.fieldColors
 import app.andy.ui.components.primaryButtonColors
 import app.andy.ui.theme.AndyColors
+import app.andy.ui.theme.AndyLayout
 import app.andy.ui.theme.AndyRadius
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.Border
@@ -1077,7 +1079,12 @@ fun AgentTaskDetail(
 
         if (task.queuedFollowUps.isNotEmpty()) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 20.dp)
+                    .widthIn(max = AndyLayout.ChatContentMaxWidth)
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
@@ -1254,6 +1261,9 @@ fun AgentTaskDetail(
             val followUpModelLabel = task.model?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "Auto"
             ChatComposerLayout(
                 modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 20.dp)
+                    .widthIn(max = AndyLayout.ChatContentMaxWidth)
                     .fillMaxWidth()
                     .onVoiceDictationShortcut(voiceShortcut, voiceController)
                     .then(
@@ -1328,7 +1338,7 @@ fun AgentTaskDetail(
                             minLines = 2,
                             maxLines = 7,
                             modifier = Modifier.fillMaxWidth()
-                                .heightIn(min = 72.dp, max = 180.dp)
+                                .heightIn(min = 56.dp, max = 180.dp)
                                 .composerOpenLinks(followUpValue.text, followUpLayout)
                                 .onVoiceDictationShortcut(voiceShortcut, voiceController)
                                 .onPreviewKeyEvent { event ->
@@ -1383,7 +1393,7 @@ fun AgentTaskDetail(
                                         followUpImagePaths.isNotEmpty() || followUpAttachments.isNotEmpty() ->
                                             "Add a message, or send the attachments"
                                         awaitingPlanConfirmation -> "Refine the plan, or implement above"
-                                        else -> "Ask me anything…"
+                                        else -> "Ask anything..."
                                     },
                                     highlighted = followUpImageDragActive,
                                 )
@@ -1748,81 +1758,61 @@ private fun AgentTaskHeader(
             delay(1_000)
         }
     }
-    val hasSessionActions = (terminalLive && onCompleteBuild != null) || task.status == AgentStatus.Error
     Column(
         Modifier
             .fillMaxWidth()
             .bottomBorder(PaneDividerTint)
-            .padding(horizontal = AndySpace.Space1, vertical = AndySpace.Space2),
-        verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
+        // Thread header — one compact 52dp row: provider glyph, title, quiet actions.
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().height(52.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                Modifier
+            AgentPillIcon(task.agent, Modifier.size(16.dp))
+            Text(
+                task.prompt.ifBlank { task.title },
+                color = TextPrimary,
+                fontFamily = DisplayFont,
+                fontWeight = FontWeight.Medium,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = if (expanded) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
                     .weight(1f)
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { setExpanded(!expanded) },
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+            )
+            if (!terminalLive) {
                 Text(
-                    task.prompt.ifBlank { task.title },
-                    color = TextPrimary,
+                    "read-only",
+                    color = AndyColors.TextTertiary,
                     fontFamily = DisplayFont,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    maxLines = if (expanded) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 11.sp,
+                    maxLines = 1,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "${task.agent.label} · ${task.modelConfigurationLabel()}",
-                        color = TextSecondary.copy(alpha = 0.78f),
-                        fontFamily = MonoFont,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!terminalLive) {
-                        Text("read-only", color = TextSecondary.copy(alpha = 0.62f), fontFamily = MonoFont, fontSize = 10.sp)
-                    }
-                }
             }
             // The chat is unrecoverable once closed, so say so where it cannot be missed.
             if (task.temporary) StatusTag("temporary", StatusDotVariant.Warning, accentColor = Yellow)
-        }
-
-        if (hasSessionActions || showDeleteDetailsActions) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
-            ) {
-                if (terminalLive) {
-                    onCompleteBuild?.let { complete ->
-                        AgentHeaderAction("complete", Green, complete)
-                    }
+            if (terminalLive) {
+                onCompleteBuild?.let { complete ->
+                    AgentHeaderAction("complete", Green, complete)
                 }
-                if (task.status == AgentStatus.Error) {
-                    onSignIn?.let { signIn -> AgentHeaderAction("open login", Cyan, signIn) }
-                    AgentHeaderAction("retry", Cyan, onRetry)
-                }
-                if (showDeleteDetailsActions) {
-                    Spacer(Modifier.weight(1f))
-                    onKeep?.let { keep -> AgentHeaderAction("keep chat", Green, keep) }
-                    AgentHeaderAction(if (task.temporary) "discard" else "delete", TextSecondary, onDelete)
-                    AgentHeaderAction(
-                        label = if (expanded) "hide details" else "details",
-                        onClick = { setExpanded(!expanded) },
-                    )
-                }
+            }
+            if (task.status == AgentStatus.Error) {
+                onSignIn?.let { signIn -> AgentHeaderAction("open login", Cyan, signIn) }
+                AgentHeaderAction("retry", Cyan, onRetry)
+            }
+            if (showDeleteDetailsActions) {
+                onKeep?.let { keep -> AgentHeaderAction("keep chat", Green, keep) }
+                AgentHeaderAction(if (task.temporary) "discard" else "delete", TextSecondary, onDelete)
+                AgentHeaderAction(
+                    label = if (expanded) "hide details" else "details",
+                    onClick = { setExpanded(!expanded) },
+                )
             }
         }
 
@@ -1831,7 +1821,14 @@ private fun AgentTaskHeader(
             enter = fadeIn(tween(140)) + expandVertically(tween(180)),
             exit = fadeOut(tween(100)) + shrinkVertically(tween(140)),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(AndySpace.Space3)) {
+            Column(
+                Modifier.padding(top = 4.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+            ) {
+                AgentHeaderInfoRow(
+                    label = "agent",
+                    value = "${task.agent.label} · ${task.modelConfigurationLabel()}",
+                )
                 AgentHeaderInfoRow(
                     label = "workspace",
                     value = task.cwd ?: "no project context",
