@@ -145,6 +145,35 @@ class SkillDiscoveryTest {
         }
     }
 
+    @Test
+    fun installedGhShipPrParsesFoldedDescription() {
+        val home = createTempDirectory("andy-skill-ship-pr").toFile()
+        val previousHome = System.getProperty("user.home")
+        System.setProperty("user.home", home.absolutePath)
+        try {
+            OrchestrationSkillInstaller.ensureInstalled(home)
+            val discovered = discoverAgentSkills(AgentKind.Codex, directory = null)
+            val ship = discovered.single { it.name == "gh-ship-pr" }
+            assertTrue(ship.userInvocable)
+            assertTrue(
+                ship.description.startsWith("End-to-end GitHub pull request shipping and babysitting."),
+                "folded description should be unfolded, got: ${ship.description}",
+            )
+            assertTrue(ship.description.endsWith("unless the user opts out."))
+            assertFalse(ship.description.contains(">-"))
+            assertTrue(
+                composerSkillsForSlashMenu(discovered, commands = emptyList()).any { it.name == "gh-ship-pr" },
+            )
+        } finally {
+            if (previousHome == null) {
+                System.clearProperty("user.home")
+            } else {
+                System.setProperty("user.home", previousHome)
+            }
+            home.deleteRecursively()
+        }
+    }
+
     private fun writeSkill(root: File, name: String, description: String) {
         File(root, "$name/SKILL.md").apply {
             parentFile.mkdirs()

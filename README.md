@@ -77,11 +77,12 @@ Dispatch tasks to Claude Code, Codex, Cursor, Antigravity, OpenCode, Pi, Hermes,
 - Send or queue follow-ups. Archive chats or mark them unread.
 - Check provider quota from the inbox. Use voice dictation when enabled in Settings.
 
-**Andy slash commands.** Type `/` in the composer. Andy shows native commands, provider commands, and installed skills. Andy installs these orchestration skills for you:
+**Andy slash commands.** Type `/` in the composer. Andy shows native commands, provider commands, and installed skills. Andy installs these default skills for you:
 
 | Command | What it does |
 | --- | --- |
 | `/goal <text>` | Sets a persistent goal for this task (Codex and Claude Code). Use `/goal clear` to remove it. |
+| `/gh-ship-pr` | Ships the current work to a GitHub PR: commits, fixes validated review comments and CI failures, then merges when clean. |
 | `/andy-handoff …` | Gives the task to a new agent with a full briefing. |
 | `/andy-loop …` | Runs a worker and a verifier until the goal is done or a limit stops the loop. |
 | `/andy-advisor …` | Starts one read-only advisor for a second opinion. |

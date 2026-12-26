@@ -19,6 +19,7 @@ object OrchestrationSkillInstaller {
         "andy-advisor" to ANDY_ADVISOR_SKILL,
         "andy-committee" to ANDY_COMMITTEE_SKILL,
         "andy-swarm" to ANDY_SWARM_SKILL,
+        "gh-ship-pr" to GH_SHIP_PR_SKILL,
     )
 
     fun ensureInstalled(home: File = File(System.getProperty("user.home"))) {

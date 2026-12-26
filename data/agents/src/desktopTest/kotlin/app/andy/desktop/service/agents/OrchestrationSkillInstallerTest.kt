@@ -93,6 +93,15 @@ class OrchestrationSkillInstallerTest {
     }
 
     @Test
+    fun ghShipPrShipsWithExecutableShellExamples() {
+        val content = OrchestrationSkillInstaller.skills.getValue("gh-ship-pr")
+        assertTrue(content.contains("name: gh-ship-pr"))
+        assertTrue(content.contains("-F owner=\"\$OWNER\" -F repo=\"\$REPO\" -F number=\"\$PR_NUMBER\""))
+        assertTrue(content.contains("query(\$owner:String!,\$repo:String!,\$number:Int!)"))
+        assertTrue(content.contains("resolveReviewThread(input:{threadId:\$thread})"))
+    }
+
+    @Test
     fun andySwarmInstallsAndOrchestrationHashPropagates() {
         val home = File.createTempFile("andy-orch-swarm", null).also {
             it.delete()
