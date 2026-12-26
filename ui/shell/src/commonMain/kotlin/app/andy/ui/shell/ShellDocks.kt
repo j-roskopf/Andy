@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -89,6 +90,7 @@ import app.andy.model.ActionsConfig
 import app.andy.ui.components.Lucide
 import app.andy.ui.components.LucideIcon
 import app.andy.ui.components.EmptyState
+import app.andy.ui.components.RetainedDestination
 import app.andy.LocalSuppressHeavyweightSurfaces
 import app.andy.ui.components.PanelCard
 import app.andy.ui.components.TabBarItem
@@ -1263,9 +1265,62 @@ internal fun ShellDockDrawer(
                     onStart = { prompt, launch -> onStartSideChat(active.id, prompt, launch) },
                     modifier = Modifier.fillMaxSize(),
                 )
-                DockTabKind.ProjectCanvas -> {
-                    val projectId = active.projectId
-                    val canvas = ProjectCanvas.fromKey(active.projectCanvasKey)
+                // Project canvases are retained below so local drafts and selection survive
+                // switching away to another dock tab.
+                DockTabKind.ProjectCanvas -> Unit
+                null -> EmptyState("Choose Live, Terminal, Browser, or Chat")
+            }
+            RetainedProjectCanvasDockContent(
+                services = services,
+                pane = pane,
+                active = active,
+                actionsConfig = actionsConfig,
+                onActionsConfigChange = onActionsConfigChange,
+                workspaceState = workspaceState,
+                onUpdateWorkspace = onUpdateWorkspace,
+                viewedAgentTaskId = viewedAgentTaskId,
+                onOpenProjectCanvas = onOpenProjectCanvas,
+                onProjectCanvasSelectionChange = onProjectCanvasSelectionChange,
+                onNotifyTerminalRun = onNotifyTerminalRun,
+            )
+            RetainedBrowserDockContent(
+                services = services,
+                pane = pane,
+                active = active,
+                browserPaneOf = browserPaneOf,
+                onBrowserNav = onBrowserNav,
+                onBrowserNavStateChanged = onBrowserNavStateChanged,
+            )
+        }
+    }
+}
+
+/**
+ * Keeps visited project canvas tabs in composition while the user switches to another
+ * dock tab, so local editor drafts and selection survive the round trip.
+ */
+@Composable
+private fun RetainedProjectCanvasDockContent(
+    services: AndyServices,
+    pane: DockPane,
+    active: DockTab?,
+    actionsConfig: ActionsConfig,
+    onActionsConfigChange: (ActionsConfig) -> Unit,
+    workspaceState: WorkspaceState,
+    onUpdateWorkspace: ((WorkspaceState) -> WorkspaceState) -> Unit,
+    viewedAgentTaskId: String?,
+    onOpenProjectCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit,
+    onProjectCanvasSelectionChange: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit,
+    onNotifyTerminalRun: (String) -> Unit,
+) {
+    pane.tabs
+        .filter { it.kind == DockTabKind.ProjectCanvas }
+        .forEach { tab ->
+            key(tab.id) {
+                val projectId = tab.projectId
+                val canvas = ProjectCanvas.fromKey(tab.projectCanvasKey)
+                val isActive = active?.id == tab.id
+                RetainedDestination(active = isActive) {
                     if (projectId == null || canvas == null || canvas == ProjectCanvas.Chat) {
                         EmptyState("Project view unavailable", modifier = Modifier.fillMaxSize())
                     } else {
@@ -1278,7 +1333,7 @@ internal fun ShellDockDrawer(
                             workspaceState = workspaceState,
                             onUpdateWorkspace = onUpdateWorkspace,
                             viewedAgentTaskId = viewedAgentTaskId,
-                            initialSelectionId = active.projectSelectionId,
+                            initialSelectionId = tab.projectSelectionId,
                             onOpenCanvas = onOpenProjectCanvas,
                             onSelectionChange = { selectionId ->
                                 onProjectCanvasSelectionChange(projectId, canvas, selectionId)
@@ -1288,18 +1343,8 @@ internal fun ShellDockDrawer(
                         )
                     }
                 }
-                null -> EmptyState("Choose Live, Terminal, Browser, or Chat")
             }
-            RetainedBrowserDockContent(
-                services = services,
-                pane = pane,
-                active = active,
-                browserPaneOf = browserPaneOf,
-                onBrowserNav = onBrowserNav,
-                onBrowserNavStateChanged = onBrowserNavStateChanged,
-            )
         }
-    }
 }
 
 /**
