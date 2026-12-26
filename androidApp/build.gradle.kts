@@ -71,6 +71,7 @@ dependencies {
     implementation(project(":domain"))
     implementation(project(":ui:core"))
     implementation(project(":ui:components"))
+    implementation(project(":data:apple-screen-sharing"))
 
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

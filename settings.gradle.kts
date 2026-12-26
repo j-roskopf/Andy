@@ -72,6 +72,7 @@ include(
     ":data:computer-use",
     ":data:updates",
     ":data:remote",
+    ":data:apple-screen-sharing",
     ":feature:devices",
     ":feature:catalog",
     ":feature:live",

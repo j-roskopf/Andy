@@ -212,6 +212,67 @@ data class TranscriptSettingsDto(
     val collapseActivityBetweenMessages: Boolean = false,
 )
 
+@Serializable
+data class HostAddressDto(
+    val address: String = "",
+    val vpn: Boolean = false,
+    val tailscale: Boolean = false,
+)
+
+@Serializable
+data class ScreenFocusFrameDto(
+    val x: Int = 0,
+    val y: Int = 0,
+    val w: Int = 0,
+    val h: Int = 0,
+)
+
+@Serializable
+data class ScreenFocusEventDto(
+    val app: String = "",
+    val bundleId: String = "",
+    val pid: Int = 0,
+    val secure: Boolean = false,
+    val textInput: Boolean = false,
+    val role: String = "",
+    val subrole: String = "",
+    val frame: ScreenFocusFrameDto? = null,
+    val error: String? = null,
+) {
+    /** True when the focused Mac control should disable Android autocorrect/suggestions. */
+    fun prefersPlainKeys(): Boolean {
+        if (secure) return true
+        val bundle = bundleId.lowercase()
+        return bundle in TERMINAL_BUNDLES
+    }
+
+    companion object {
+        private val TERMINAL_BUNDLES = setOf(
+            "com.apple.terminal",
+            "com.googlecode.iterm2",
+            "com.mitchellh.ghostty",
+            "dev.warp.warp-stable",
+            "net.kovidgoyal.kitty",
+            "org.alacritty",
+            "com.github.wez.wezterm",
+            "com.joetr.andy",
+        )
+    }
+}
+
+@Serializable
+data class ScreenHelperCapabilitiesDto(
+    val supported: Boolean = false,
+    val platform: String = "",
+    val arch: String = "",
+    val hostname: String = "",
+    val username: String = "",
+    val accessibilityTrusted: Boolean = false,
+    val screenSharingOpen: Boolean = false,
+    val addresses: List<HostAddressDto> = emptyList(),
+    val symbolicHotKeys: kotlinx.serialization.json.JsonObject? = null,
+)
+
 data class ProjectGroup(
     val projectId: String,
     val projectName: String,

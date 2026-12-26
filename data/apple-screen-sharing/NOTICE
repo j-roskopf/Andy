@@ -1,0 +1,20 @@
+Apple Screen Sharing (RFB 003.889 / High Performance) protocol module
+
+Adapted from Geppetto (https://github.com/rock3r/geppetto-android),
+licensed under the Apache License 2.0.
+
+Geppetto is a Kotlin port of the Apache-2.0 parts of Marionette
+(https://github.com/TuringSoftware/Marionette),
+Copyright © 2026 Turing Software, LLC, licensed under the Apache License 2.0
+(upstream commit 854290c3f68b9f6e46e73fc097eb10842d10f0ac).
+No GPL-licensed code is included or used.
+
+The upstream Marionette NOTICE credits:
+
+remotex — https://github.com/andrewtheguy/remotex
+  Copyright © 2026 Andrew Chen. MIT License.
+  Protocol description and constants for Apple's Screen Sharing protocol.
+
+rootshell-vnc — https://github.com/kitknox/rootshell-vnc
+  Copyright © 2026 Rootshell LLC, Kit Knox. MIT License.
+  Behaviour and algorithms adapted from it, each marked in the file that uses it.

@@ -186,6 +186,42 @@ class NetworkAccessClient(
         return json.decodeFromJsonElement(TranscriptSettingsDto.serializer(), element)
     }
 
+    suspend fun getScreenHelperCapabilities(): ScreenHelperCapabilitiesDto {
+        val element = getJson("/api/screen-helper/capabilities")
+        return json.decodeFromJsonElement(ScreenHelperCapabilitiesDto.serializer(), element)
+    }
+
+    fun observeScreenFocus(): Flow<ScreenFocusEventDto> = flow {
+        val token = sessionToken?.takeIf { it.isNotBlank() }
+            ?: throw NetworkAccessException("Not signed in")
+        val url = networkAccessWebSocketUrl(
+            root,
+            "/ws/screen-helper/focus?token=${token.encodeURL()}",
+        )
+        client.webSocket(urlString = url) {
+            var ready = false
+            for (frame in incoming) {
+                if (frame !is Frame.Text) continue
+                val text = frame.readText()
+                val element = runCatching { json.parseToJsonElement(text) }.getOrNull() ?: continue
+                val obj = element as? JsonObject ?: continue
+                if (!ready) {
+                    val stream = (obj["stream"] as? JsonPrimitive)?.content
+                    val ok = (obj["ok"] as? JsonPrimitive)?.booleanOrNull == true
+                    if (ok && stream == "screen-focus") {
+                        ready = true
+                        continue
+                    }
+                    return@webSocket
+                }
+                val parsed = runCatching {
+                    json.decodeFromJsonElement(ScreenFocusEventDto.serializer(), obj)
+                }.getOrNull() ?: continue
+                if (parsed.error == null) emit(parsed)
+            }
+        }
+    }
+
     suspend fun patchTranscriptSettings(
         showThinkingOnTimeline: Boolean? = null,
         autoExpandToolSections: Boolean? = null,
