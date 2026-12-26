@@ -38,6 +38,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -152,6 +154,12 @@ fun ChatComposerLayout(
                         ComposerAttachButton(
                             onClick = onAttachClick,
                             enabled = attachEnabled,
+                        )
+                    }
+                    if (onMentionClick != null) {
+                        ComposerMentionButton(
+                            onClick = onMentionClick,
+                            enabled = mentionEnabled,
                         )
                     }
                     bottomBarLeading()
@@ -569,6 +577,7 @@ private fun ComposerAttachButton(
         Modifier
             .size(AndyLayout.ToolbarButtonSize)
             .clip(AndyShape.Interactive)
+            .semantics { contentDescription = "Attach file" }
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -577,6 +586,32 @@ private fun ComposerAttachButton(
             Lucide.Paperclip,
             if (enabled) TextSecondary else AndyColors.TextDisabled,
             Modifier.size(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun ComposerMentionButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+) {
+    val contentColor = if (enabled) TextSecondary else AndyColors.TextDisabled
+    Box(
+        Modifier
+            .size(AndyLayout.ToolbarButtonSize)
+            .clip(AndyShape.Interactive)
+            .semantics { contentDescription = "Mention" }
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "@",
+            color = contentColor,
+            fontFamily = DisplayFont,
+            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            lineHeight = 20.sp,
         )
     }
 }

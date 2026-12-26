@@ -380,7 +380,7 @@ object AndyColors {
     val OrangeSubtle get() = accent.copy(alpha = if (isLight) 0.10f else 0.16f)
     val OrangeBorder get() = accent.copy(alpha = if (isLight) 0.36f else 0.44f)
     val Green get() = if (isLight) Color(0xFF059669) else AndyPalette.GreenForeground
-    val GreenSoft = Green
+    val GreenSoft get() = Green
     val GreenSubtle get() = Green.copy(alpha = if (isLight) 0.12f else 0.16f)
     val Blue get() = accent
     val Warning get() = if (isLight) AndyPalette.AmberLight else AndyPalette.Amber
