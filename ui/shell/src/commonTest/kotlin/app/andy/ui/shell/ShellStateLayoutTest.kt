@@ -81,6 +81,17 @@ class ShellStateLayoutTest {
     }
 
     @Test
+    fun clearProjectCanvasTabsRemovesCanvasTabsFromBothDocks() {
+        val state = ShellState(createUnavailableAndyServices(), CoroutineScope(EmptyCoroutineContext))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        state.openProjectCanvas("proj-1", ProjectCanvas.Timeline)
+        state.clearProjectCanvasTabs()
+        assertNull(state.docks.right.activeTab)
+        assertTrue(state.docks.right.tabs.isEmpty())
+        assertTrue(state.docks.bottom.tabs.isEmpty())
+    }
+
+    @Test
     fun loadDockLayoutClearsTerminalRunStateWhenRestoredLayoutHasNoFocusedTerminal() {
         val baseServices = createUnavailableAndyServices()
         val scope = CoroutineScope(EmptyCoroutineContext)

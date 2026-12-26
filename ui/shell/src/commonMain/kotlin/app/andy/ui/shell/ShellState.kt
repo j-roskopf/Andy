@@ -33,6 +33,8 @@ import app.andy.service.DhuSessionPhase
 import app.andy.service.MirrorVideoConfig
 import app.andy.service.OpenAgentTaskRequest
 import app.andy.service.OpenInvestigationRequest
+import app.andy.service.RemoteSessionState
+import app.andy.service.RemoteSessionStatus
 import app.andy.service.TargetCapabilities
 import app.andy.transfer.DeviceTransferCoordinator
 import app.andy.ui.actions.ProjectCanvas
@@ -45,6 +47,9 @@ import app.andy.ui.logcat.LogcatState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
@@ -178,6 +183,30 @@ internal class ShellState(
                 }
                 focusTerminalRun(request.runId, placement)
             }
+        }
+        // Project ids are only unique per host. Drop open project canvases when the active host
+        // changes so a retained draft can never save into the same-id project on the new host.
+        scope.launch {
+            services.remoteSession.state
+                .map { it.projectCanvasHostKey() }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { clearProjectCanvasTabs() }
+        }
+    }
+
+    private fun RemoteSessionState.projectCanvasHostKey(): String =
+        if (status == RemoteSessionStatus.Local) {
+            "local"
+        } else {
+            target?.takeIf { it.isNotBlank() } ?: "local"
+        }
+
+    fun clearProjectCanvasTabs() {
+        val nextRight = docks.right.withoutKind(DockTabKind.ProjectCanvas)
+        val nextBottom = docks.bottom.withoutKind(DockTabKind.ProjectCanvas)
+        if (nextRight != docks.right || nextBottom != docks.bottom) {
+            docks = docks.copy(right = nextRight, bottom = nextBottom)
         }
     }
 
