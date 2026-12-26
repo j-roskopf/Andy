@@ -23,8 +23,46 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import javax.crypto.Cipher
+
+enum class ScreenPointerMode {
+    Direct,
+    Trackpad,
+}
+
+enum class ScreenDisplayMode {
+    /**
+     * Encrypted Apple RFB 3.889 Standard mode (SRP-6a + AES-128-CBC).
+     * Mirrors the Mac's physical display(s) and keeps the Mac's screen ON.
+     */
+    Mirror,
+
+    /**
+     * Apple High Performance mode (SRP-6a + hardware HEVC 60fps + AAC-ELD audio).
+     * Creates a virtual display; macOS turns off the Mac's physical screen while connected.
+     */
+    VirtualHevc,
+}
+
+@Serializable
+data class ScreenSharingPreferences(
+    val displayMode: ScreenDisplayMode = ScreenDisplayMode.Mirror,
+    val playSound: Boolean = true,
+    val clipboardSync: Boolean = true,
+    val pointerMode: ScreenPointerMode = ScreenPointerMode.Direct,
+    /** `"phone"` (match device shape) or `"<long>x<short>@<1|2>"`, e.g. `"1920x1080@2"`. */
+    val displaySize: String = "phone",
+    /** Constrained bitrate (0.33–6 Mbps) for cellular / slow VPN links; Full is 20–60 Mbps. */
+    val constrainedBandwidth: Boolean = false,
+    /** Auto-open phone keyboard when `andyd` reports a focused text field on the Mac. */
+    val autoFocusKeyboard: Boolean = true,
+) {
+    val preferHighPerformance: Boolean
+        get() = displayMode == ScreenDisplayMode.VirtualHevc
+}
 
 private val Context.hostMetaDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "andy_mobile_host_meta",
@@ -53,6 +91,9 @@ class HostRepository(
     private val _selectedTab = MutableStateFlow(MobileTab.Hosts)
     val selectedTab: StateFlow<MobileTab> = _selectedTab.asStateFlow()
 
+    private val _screenPrefs = MutableStateFlow(ScreenSharingPreferences())
+    val screenPrefs: StateFlow<ScreenSharingPreferences> = _screenPrefs.asStateFlow()
+
     val selectedHost: SavedHost?
         get() {
             val id = _selectedHostId.value
@@ -68,6 +109,7 @@ class HostRepository(
             _selectedTab.value = MobileTab.entries
                 .firstOrNull { it.name == meta.data.first()[KEY_SELECTED_TAB] }
                 ?: MobileTab.Hosts
+            _screenPrefs.value = loadScreenPrefs()
         }
     }
 
@@ -89,11 +131,57 @@ class HostRepository(
 
     suspend fun upsert(host: SavedHost) = withContext(Dispatchers.IO) {
         _hosts.update { current ->
-            val without = current.filterNot { it.id == host.id }
-            (without + host).sortedBy { it.displayName.lowercase() }.also { persistHosts(it) }
+            val previous = current.firstOrNull { it.id == host.id }
+            val endpointChanged = previous != null && (
+                !previous.vncHost().equals(host.vncHost(), ignoreCase = true) ||
+                    previous.vncPort != host.vncPort
+                )
+            val normalized = if (endpointChanged) {
+                // Endpoint changed: reset TOFU proof & learned alternate addresses so we never
+                // carry trust or route across machines.
+                host.copy(macProvedItself = false, alternateAddresses = emptyList())
+            } else {
+                host
+            }
+            val without = current.filterNot { it.id == normalized.id }
+            (without + normalized).sortedBy { it.displayName.lowercase() }.also { persistHosts(it) }
         }
         if (_selectedHostId.value == null) selectHost(host.id)
     }
+
+    suspend fun markMacProvedItself(hostId: String) = withContext(Dispatchers.IO) {
+        _hosts.update { current ->
+            val updated = current.map {
+                if (it.id == hostId && !it.macProvedItself) it.copy(macProvedItself = true) else it
+            }
+            if (updated != current) persistHosts(updated)
+            updated
+        }
+    }
+
+    suspend fun updateAlternateAddresses(hostId: String, addresses: List<String>) = withContext(Dispatchers.IO) {
+        val clean = addresses.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(12)
+        _hosts.update { current ->
+            val updated = current.map {
+                if (it.id == hostId && it.alternateAddresses != clean) {
+                    it.copy(alternateAddresses = clean)
+                } else {
+                    it
+                }
+            }
+            if (updated != current) persistHosts(updated)
+            updated
+        }
+    }
+
+    suspend fun updateScreenPrefs(transform: (ScreenSharingPreferences) -> ScreenSharingPreferences) =
+        withContext(Dispatchers.IO) {
+            val next = transform(_screenPrefs.value)
+            _screenPrefs.value = next
+            meta.edit {
+                it[KEY_SCREEN_PREFS] = json.encodeToString(ScreenSharingPreferences.serializer(), next)
+            }
+        }
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) {
         clearSecrets(id)
@@ -112,8 +200,35 @@ class HostRepository(
     fun legacyNetworkAccessToken(hostId: String): String? =
         secrets.get(legacyTokenKey(hostId))?.takeIf { it.isNotBlank() }
 
-    fun vncPassword(hostId: String): String? =
-        secrets.get(vncKey(hostId))?.takeIf { it.isNotBlank() }
+    fun vncPassword(hostId: String): String? {
+        val host = _hosts.value.firstOrNull { it.id == hostId }
+        return secrets.get(vncKey(hostId), aad = host?.vncCredentialAad())?.takeIf { it.isNotBlank() }
+    }
+
+    fun vncPassword(host: SavedHost): String? =
+        secrets.get(vncKey(host.id), aad = host.vncCredentialAad())?.takeIf { it.isNotBlank() }
+
+    fun vncPasswordLockMode(hostId: String): KeystoreSecretStore.LockMode? =
+        secrets.lockModeOf(vncKey(hostId))
+
+    fun cipherToSealVncPassword(): Cipher? = secrets.cipherToSeal()
+
+    fun saveVncPasswordWithCipher(host: SavedHost, password: String, confirmed: Cipher): Boolean =
+        secrets.putWithConfirmedCipher(
+            key = vncKey(host.id),
+            value = password,
+            confirmed = confirmed,
+            aad = host.vncCredentialAad(),
+        )
+
+    fun cipherToOpenVncPassword(hostId: String): Cipher? = secrets.cipherToOpen(vncKey(hostId))
+
+    fun vncPasswordWithCipher(host: SavedHost, confirmed: Cipher): String? =
+        secrets.getWithConfirmedCipher(
+            key = vncKey(host.id),
+            confirmed = confirmed,
+            aad = host.vncCredentialAad(),
+        )?.takeIf { it.isNotBlank() }
 
     fun vncStreamQuality(): VncStreamQuality =
         VncStreamQuality.fromId(runBlocking(Dispatchers.IO) { meta.data.first()[KEY_VNC_QUALITY] })
@@ -144,7 +259,12 @@ class HostRepository(
     }
 
     fun saveVncPassword(hostId: String, password: String?) {
-        secrets.put(vncKey(hostId), password)
+        val host = _hosts.value.firstOrNull { it.id == hostId }
+        secrets.put(vncKey(hostId), password, aad = host?.vncCredentialAad())
+    }
+
+    fun saveVncPassword(host: SavedHost, password: String?) {
+        secrets.put(vncKey(host.id), password, aad = host.vncCredentialAad())
     }
 
     fun clearSecrets(hostId: String) {
@@ -158,6 +278,13 @@ class HostRepository(
         return runCatching {
             json.decodeFromString(ListSerializer(SavedHost.serializer()), raw)
         }.getOrDefault(emptyList())
+    }
+
+    private suspend fun loadScreenPrefs(): ScreenSharingPreferences {
+        val raw = meta.data.first()[KEY_SCREEN_PREFS] ?: return ScreenSharingPreferences()
+        return runCatching {
+            json.decodeFromString(ScreenSharingPreferences.serializer(), raw)
+        }.getOrDefault(ScreenSharingPreferences())
     }
 
     private suspend fun persistHosts(hosts: List<SavedHost>) {
@@ -242,6 +369,7 @@ class HostRepository(
         private val KEY_SELECTED_TAB = stringPreferencesKey("selected_tab")
         private val KEY_VNC_QUALITY = stringPreferencesKey("vnc_stream_quality")
         private val KEY_VNC_BUFFER_MODE = booleanPreferencesKey("vnc_keyboard_buffer_mode")
+        private val KEY_SCREEN_PREFS = stringPreferencesKey("screen_sharing_prefs_json")
         private val KEY_MIGRATED = booleanPreferencesKey("migrated_from_encrypted_prefs")
     }
 }

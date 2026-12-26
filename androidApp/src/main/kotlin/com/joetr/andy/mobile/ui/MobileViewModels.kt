@@ -10,7 +10,7 @@ import com.joetr.andy.mobile.data.networkaccess.NetworkAccessException
 import com.joetr.andy.mobile.data.networkaccess.ProjectGroup
 import com.joetr.andy.mobile.data.networkaccess.loadProjectGroupsConcurrently
 import com.joetr.andy.mobile.data.updates.AndroidAppUpdateService
-import com.joetr.andy.mobile.data.vnc.RfbClient
+import com.joetr.andy.mobile.data.screen.RemoteScreenSession
 import com.joetr.andy.mobile.di.SessionManager
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,20 +137,38 @@ class ProjectsViewModel(
 class SettingsViewModel(
     val updates: AndroidAppUpdateService,
     val voiceDefaultsStore: VoiceDefaultsStore,
+    val repository: HostRepository,
 ) : ViewModel()
 
 @Inject
 class ScreenViewModel(
     val repository: HostRepository,
+    val sessionManager: SessionManager,
 ) : ViewModel() {
-    val client = RfbClient()
     val presenter = RemoteFramePresenter()
+
+    private val _activeSession = MutableStateFlow<RemoteScreenSession?>(null)
+    val activeSession: StateFlow<RemoteScreenSession?> = _activeSession.asStateFlow()
 
     val selectedHost: SavedHost?
         get() = repository.selectedHost
 
+    fun replaceSession(session: RemoteScreenSession?) {
+        val old = _activeSession.value
+        if (old !== session) {
+            _activeSession.value = session
+            runCatching { old?.close() }
+        }
+    }
+
+    fun disconnect() {
+        replaceSession(null)
+        presenter.clear()
+    }
+
     override fun onCleared() {
-        runCatching { client.close() }
+        runCatching { _activeSession.value?.close() }
+        _activeSession.value = null
         super.onCleared()
     }
 }

@@ -755,20 +755,47 @@ Java_app_andy_desktop_service_computeruse_MacOsComputerUseNative_nativeFocusedAp
         if (ra.bundleIdentifier != nil) bundle = ra.bundleIdentifier;
     }
     BOOL secure = NO;
+    BOOL textInput = NO;
+    NSString *role = @"";
+    NSString *subrole = @"";
+    BOOL hasFrame = NO;
+    CGRect frame = CGRectZero;
     CFTypeRef focusRef = NULL;
     if (AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &focusRef) == kAXErrorSuccess &&
         focusRef != NULL) {
         AXUIElementRef focus = (AXUIElementRef)focusRef;
-        NSString *role = ax_str(focus, kAXRoleAttribute) ?: @"";
-        NSString *subrole = ax_str(focus, kAXSubroleAttribute) ?: @"";
+        role = ax_str(focus, kAXRoleAttribute) ?: @"";
+        subrole = ax_str(focus, kAXSubroleAttribute) ?: @"";
         secure = [role isEqualToString:@"AXSecureTextField"] ||
             [subrole isEqualToString:@"AXSecureTextField"];
+        textInput = secure ||
+            [role isEqualToString:@"AXTextField"] ||
+            [role isEqualToString:@"AXTextArea"] ||
+            [role isEqualToString:@"AXSearchField"] ||
+            [role isEqualToString:@"AXComboBox"] ||
+            [subrole isEqualToString:@"AXSearchField"];
+        if (!textInput && ([role isEqualToString:@"AXWebArea"] || [role isEqualToString:@"AXGroup"])) {
+            Boolean settable = false;
+            if (AXUIElementIsAttributeSettable(focus, kAXValueAttribute, &settable) == kAXErrorSuccess && settable) {
+                textInput = YES;
+            }
+        }
+        if (textInput) {
+            hasFrame = ax_frame(focus, &frame);
+        }
         CFRelease(focusRef);
     }
     CFRelease(appRef);
+    NSString *frameJson = hasFrame
+        ? [NSString stringWithFormat:@",\"frame\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
+            (int)frame.origin.x, (int)frame.origin.y, (int)frame.size.width, (int)frame.size.height]
+        : @"";
     NSString *json = [NSString stringWithFormat:
-        @"{\"app\":\"%@\",\"bundleId\":\"%@\",\"pid\":%d,\"secure\":%@}",
-        escape_json(name), escape_json(bundle), (int)pid, secure ? @"true" : @"false"];
+        @"{\"app\":\"%@\",\"bundleId\":\"%@\",\"pid\":%d,\"secure\":%@,\"textInput\":%@,\"role\":\"%@\",\"subrole\":\"%@\"%@}",
+        escape_json(name), escape_json(bundle), (int)pid,
+        secure ? @"true" : @"false",
+        textInput ? @"true" : @"false",
+        escape_json(role), escape_json(subrole), frameJson];
     return (*env)->NewStringUTF(env, json.UTF8String);
 }
 

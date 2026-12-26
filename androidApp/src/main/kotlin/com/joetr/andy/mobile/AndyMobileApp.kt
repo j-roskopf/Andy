@@ -341,9 +341,10 @@ fun AndyMobileApp(
                                         modifier = contentModifier,
                                         host = selectedHost,
                                         repository = repository,
-                                        rfbClient = vm.client,
-                                        presenter = vm.presenter,
+                                        viewModel = vm,
+                                        networkClient = sessionClient,
                                         onNeedHost = { ensureTabs(MobileTab.Hosts) },
+                                        onEditHost = { hostId -> backStack.add(MobileNavKey.EditHost(hostId)) },
                                         fullScreen = screenFullScreen,
                                         onFullScreenChange = { screenFullScreen = it },
                                         keyboardOpen = screenKeyboardOpen,
@@ -394,6 +395,7 @@ fun AndyMobileApp(
                                         modifier = contentModifier,
                                         updates = vm.updates,
                                         voiceDefaultsStore = vm.voiceDefaultsStore,
+                                        hostRepository = vm.repository,
                                         networkClient = sessionClient,
                                         hostDisplayName = selectedHost?.displayName,
                                     )
@@ -517,8 +519,8 @@ private inline fun <reified VM : ViewModel> AndyMobileGraph.factory(): ViewModel
             val created: ViewModel = when (VM::class) {
                 HostsViewModel::class -> HostsViewModel(hostRepository)
                 ProjectsViewModel::class -> ProjectsViewModel(hostRepository, sessionManager)
-                SettingsViewModel::class -> SettingsViewModel(updateService, voiceDefaultsStore)
-                ScreenViewModel::class -> ScreenViewModel(hostRepository)
+                SettingsViewModel::class -> SettingsViewModel(updateService, voiceDefaultsStore, hostRepository)
+                ScreenViewModel::class -> ScreenViewModel(hostRepository, sessionManager)
                 HostEditorViewModel::class -> HostEditorViewModel(hostRepository)
                 NewChatViewModel::class -> NewChatViewModel(sessionManager)
                 ChatViewModel::class -> ChatViewModel(sessionManager, hostRepository)

@@ -54,7 +54,12 @@ import app.andy.ui.theme.MonoFont
 import app.andy.ui.theme.Rust
 import app.andy.ui.theme.andyTokens
 import app.andy.updates.AndyBuildInfo
+import com.joetr.andy.mobile.data.HostRepository
+import com.joetr.andy.mobile.data.ScreenDisplayMode
+import com.joetr.andy.mobile.data.ScreenPointerMode
+import com.joetr.andy.mobile.data.ScreenSharingPreferences
 import com.joetr.andy.mobile.data.VoiceDefaultsStore
+import com.joetr.andy.mobile.data.screen.VirtualDisplaySize
 import com.joetr.andy.mobile.data.attention.AttentionListenerPreferences
 import com.joetr.andy.mobile.data.attention.AttentionPushService
 import com.joetr.andy.mobile.data.networkaccess.AgentDto
@@ -73,6 +78,7 @@ private val SettingsControlShape = RoundedCornerShape(12.dp)
 fun SettingsScreen(
     updates: AppUpdateService,
     voiceDefaultsStore: VoiceDefaultsStore,
+    hostRepository: HostRepository? = null,
     networkClient: NetworkAccessClient? = null,
     hostDisplayName: String? = null,
     modifier: Modifier = Modifier,
@@ -82,6 +88,8 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val updateState by updates.state.collectAsStateWithLifecycle()
     val voiceDefaults by voiceDefaultsStore.defaults.collectAsStateWithLifecycle()
+    val screenPrefs by (hostRepository?.screenPrefs ?: remember { kotlinx.coroutines.flow.MutableStateFlow(ScreenSharingPreferences()) })
+        .collectAsStateWithLifecycle()
     var transcriptPrefs by remember { mutableStateOf(TranscriptSettingsDto()) }
     var transcriptError by remember { mutableStateOf<String?>(null) }
     var transcriptLoaded by remember { mutableStateOf(false) }
@@ -139,6 +147,108 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
         ) {
+            if (hostRepository != null) {
+                item(key = "screen_sharing") {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = CardVariant.Default,
+                        shape = AndyShape.Sheet,
+                        backgroundColor = tokens.palette.surfaceRaised,
+                        borderColor = tokens.palette.borderMedium,
+                        contentPadding = PaddingValues(AndySpace.Space4),
+                        verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+                    ) {
+                        Text(
+                            "Mac Screen Sharing",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontFamily = DisplayFont,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tokens.palette.textPrimary,
+                        )
+                        Text(
+                            "Choose whether to mirror your Mac's physical display (keeps the Mac screen on) or use a 60fps HEVC virtual display (macOS turns the Mac screen off while connected).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = tokens.palette.textSecondary,
+                        )
+                        SimpleDropdown(
+                            label = "Mac display mode",
+                            value = screenPrefs.displayMode.name,
+                            options = listOf(
+                                ScreenDisplayMode.Mirror.name to "Mirror Mac display (keeps Mac screen on)",
+                                ScreenDisplayMode.VirtualHevc.name to "Virtual display · HEVC 60fps (Mac screen off)",
+                            ),
+                            onSelected = { id ->
+                                val mode = ScreenDisplayMode.entries.firstOrNull { it.name == id }
+                                    ?: ScreenDisplayMode.Mirror
+                                scope.launch { hostRepository.updateScreenPrefs { it.copy(displayMode = mode) } }
+                            },
+                        )
+                        SettingsToggleRow(
+                            label = "Play Mac audio",
+                            description = "Streams 48 kHz AAC-ELD audio from your Mac during Virtual HEVC sessions.",
+                            checked = screenPrefs.playSound,
+                            enabled = screenPrefs.preferHighPerformance,
+                            onCheckedChange = { v ->
+                                scope.launch { hostRepository.updateScreenPrefs { it.copy(playSound = v) } }
+                            },
+                        )
+                        SettingsToggleRow(
+                            label = "Shared clipboard",
+                            description = "Syncs text, HTML, and images both ways. Clips marked sensitive (password managers) are never sent.",
+                            checked = screenPrefs.clipboardSync,
+                            enabled = true,
+                            onCheckedChange = { v ->
+                                scope.launch { hostRepository.updateScreenPrefs { it.copy(clipboardSync = v) } }
+                            },
+                        )
+                        SettingsToggleRow(
+                            label = "Constrained bitrate (cellular / slow VPN)",
+                            description = "Requests Apple's 0.33–6 Mbps profile instead of 20–60 Mbps.",
+                            checked = screenPrefs.constrainedBandwidth,
+                            enabled = screenPrefs.preferHighPerformance,
+                            onCheckedChange = { v ->
+                                scope.launch { hostRepository.updateScreenPrefs { it.copy(constrainedBandwidth = v) } }
+                            },
+                        )
+                        SettingsToggleRow(
+                            label = "Auto-open keyboard on Mac text fields",
+                            description = "Uses Andy Desktop / andyd Accessibility focus events to pop open the phone keyboard and disable autocorrect on password fields and terminals.",
+                            checked = screenPrefs.autoFocusKeyboard,
+                            enabled = true,
+                            onCheckedChange = { v ->
+                                scope.launch { hostRepository.updateScreenPrefs { it.copy(autoFocusKeyboard = v) } }
+                            },
+                        )
+                        SimpleDropdown(
+                            label = "Touch mode",
+                            value = screenPrefs.pointerMode.name,
+                            options = listOf(
+                                ScreenPointerMode.Direct.name to "Direct (tap clicks under finger)",
+                                ScreenPointerMode.Trackpad.name to "Trackpad (relative + 3-finger swipes)",
+                            ),
+                            onSelected = { id ->
+                                val mode = ScreenPointerMode.entries.firstOrNull { it.name == id } ?: ScreenPointerMode.Direct
+                                scope.launch { hostRepository.updateScreenPrefs { it.copy(pointerMode = mode) } }
+                            },
+                        )
+                        val displayOptions = listOf("phone" to "Match phone shape (dynamic)") +
+                            VirtualDisplaySize.presets.map { (l, s) ->
+                                "${l}x${s}@2" to "${l}×${s} Retina (2×)"
+                            } +
+                            VirtualDisplaySize.presets.take(3).map { (l, s) ->
+                                "${l}x${s}@1" to "${l}×${s} Standard (1×)"
+                            }
+                        SimpleDropdown(
+                            label = "Virtual display size",
+                            value = screenPrefs.displaySize,
+                            options = displayOptions,
+                            onSelected = { id ->
+                                scope.launch { hostRepository.updateScreenPrefs { it.copy(displaySize = id) } }
+                            },
+                        )
+                    }
+                }
+            }
             item(key = "notifications") {
                 Card(
                     modifier = Modifier.fillMaxWidth(),

@@ -197,6 +197,16 @@ class RemoteDisplayTest {
         assertTrue(abs(mapped.second - remote.second) <= 1)
     }
 
+    @Test
+    fun fitZoomAllowsPinchingOutToSeeWholeWideScreen() {
+        val minZoom = fitZoom(viewport, crop)
+        assertTrue("wide crop on portrait phone has fitZoom < 1", minZoom < 0.6f)
+        val mapping = computeMapping(viewport, crop, zoom = minZoom, pan = Offset.Zero)
+        assertEquals(viewport.width.toFloat(), mapping.width, 1f)
+        assertTrue(mapping.height <= viewport.height + 0.5f)
+        assertFalse(canPan(viewport, crop, zoom = minZoom))
+    }
+
     private companion object {
         const val LEFT = 0xFF112233.toInt()
         const val RIGHT = 0xFF445566.toInt()

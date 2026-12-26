@@ -5,9 +5,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -63,6 +67,17 @@ class RfbClient : Closeable {
     /** Identity changes only on connect and desktop resize, so composition rarely reruns. */
     private val _framebuffer = MutableStateFlow<Framebuffer?>(null)
     val framebuffer: StateFlow<Framebuffer?> = _framebuffer.asStateFlow()
+
+    private val _serverCutText = MutableSharedFlow<String>(
+        extraBufferCapacity = 4,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val serverCutText: SharedFlow<String> = _serverCutText.asSharedFlow()
+
+    private val keysDown = LinkedHashSet<Int>()
+    private var lastPointerX = 0
+    private var lastPointerY = 0
+    private var lastButtonsDown = 0
 
     // Decoder scratch, reused across rects to keep the reader allocation-free.
     private var rawBuf = ByteArray(0)
@@ -147,6 +162,9 @@ class RfbClient : Closeable {
     private sealed interface InputEvent {
         data class Pointer(val x: Int, val y: Int, val mask: Int) : InputEvent
         data class Key(val down: Boolean, val keysym: Int) : InputEvent
+        data class CutText(val text: String) : InputEvent
+        data class Quality(val quality: VncStreamQuality) : InputEvent
+        data object ReleaseAll : InputEvent
     }
 
     /**
@@ -179,6 +197,19 @@ class RfbClient : Closeable {
         }
     }
 
+    fun postCutText(text: String) {
+        inputQueue?.trySend(InputEvent.CutText(text))
+    }
+
+    /** Updates compression level live without reconnecting the TCP socket. */
+    fun updateQuality(quality: VncStreamQuality) {
+        inputQueue?.trySend(InputEvent.Quality(quality))
+    }
+
+    fun releaseAll() {
+        inputQueue?.trySend(InputEvent.ReleaseAll)
+    }
+
     private fun startSender(queue: Channel<InputEvent>) {
         senderJob = scope.launch {
             var lastMask = 0
@@ -203,9 +234,29 @@ class RfbClient : Closeable {
                     when (val e = event) {
                         is InputEvent.Pointer -> {
                             lastMask = e.mask
+                            lastPointerX = e.x
+                            lastPointerY = e.y
+                            lastButtonsDown = e.mask
                             writePointer(e.x, e.y, e.mask)
                         }
-                        is InputEvent.Key -> writeKey(e.down, e.keysym)
+                        is InputEvent.Key -> {
+                            if (e.down) keysDown.add(e.keysym) else keysDown.remove(e.keysym)
+                            writeKey(e.down, e.keysym)
+                        }
+                        is InputEvent.CutText -> writeClientCutText(e.text)
+                        is InputEvent.Quality -> writeMutex.withLock {
+                            if (output != null) setEncodings(e.quality)
+                        }
+                        InputEvent.ReleaseAll -> {
+                            val heldKeys = keysDown.toList()
+                            keysDown.clear()
+                            for (ks in heldKeys) writeKey(false, ks)
+                            if (lastButtonsDown != 0) {
+                                lastButtonsDown = 0
+                                lastMask = 0
+                                writePointer(lastPointerX, lastPointerY, 0)
+                            }
+                        }
                     }
                 }
             } catch (_: Throwable) {
@@ -233,6 +284,20 @@ class RfbClient : Closeable {
             out.writeByte(if (down) 1 else 0)
             out.writeShort(0)
             out.writeInt(keysym)
+            out.flush()
+        }
+    }
+
+    private suspend fun writeClientCutText(text: String) {
+        val bytes = text.toByteArray(Charsets.ISO_8859_1)
+        if (bytes.size > MAX_CUT_TEXT_BYTES) return
+        writeMutex.withLock {
+            val out = output ?: return
+            out.writeByte(6)
+            out.writeByte(0)
+            out.writeShort(0)
+            out.writeInt(bytes.size)
+            out.write(bytes)
             out.flush()
         }
     }
@@ -292,14 +357,10 @@ class RfbClient : Closeable {
             throw IllegalStateException(reason.ifBlank { "VNC security handshake failed" })
         }
         val types = IntArray(typeCount) { inp.readUnsignedByte() }
-        val chosen = when {
-            types.contains(1) -> 1 // None
-            types.contains(2) -> 2 // Classic VNC Auth
-            types.contains(ArdAuthentication.SecurityType) -> ArdAuthentication.SecurityType
-            else -> throw IllegalStateException(
-                "No supported VNC security type (need None, VNC Auth, or macOS ARD). Got: ${types.toList()}",
+        val chosen = chooseSecurityType(types, hasPassword = !password.isNullOrEmpty())
+            ?: throw IllegalStateException(
+                "No supported VNC security type (need macOS ARD, VNC Auth, or None). Got: ${types.toList()}",
             )
-        }
         out.writeByte(chosen)
         out.flush()
 
@@ -320,7 +381,7 @@ class RfbClient : Closeable {
                 if (pass.isEmpty()) {
                     throw IllegalStateException(
                         "macOS Screen Sharing requires a password. " +
-                            "Enable “VNC viewers may control screen with password”, or use a Mac user password, " +
+                            "Use your Mac username + password, or enable “VNC viewers may control screen with password”, " +
                             "and save it under Hosts → Edit.",
                     )
                 }
@@ -328,14 +389,16 @@ class RfbClient : Closeable {
                 val keyLength = inp.readUnsignedShort()
                 val prime = ByteArray(keyLength).also { inp.readFully(it) }
                 val peerKey = ByteArray(keyLength).also { inp.readFully(it) }
-                val (ciphertext, publicKey) = ArdAuthentication.authenticate(
-                    generatorBytes = generator,
-                    keyLength = keyLength,
-                    prime = prime,
-                    peerPublicKey = peerKey,
-                    username = username,
-                    password = pass,
-                )
+                val (ciphertext, publicKey) = withContext(Dispatchers.Default) {
+                    ArdAuthentication.authenticate(
+                        generatorBytes = generator,
+                        keyLength = keyLength,
+                        prime = prime,
+                        peerPublicKey = peerKey,
+                        username = username,
+                        password = pass,
+                    )
+                }
                 out.write(ciphertext)
                 out.write(publicKey)
                 out.flush()
@@ -406,7 +469,6 @@ class RfbClient : Closeable {
             ENCODING_DESKTOP_SIZE,
             ENCODING_LAST_RECT,
             quality.compressionEncoding,
-            quality.jpegQualityEncoding,
         )
         out.writeByte(2)
         out.writeByte(0)
@@ -564,8 +626,14 @@ class RfbClient : Closeable {
 
     private fun handleServerCutText(inp: DataInputStream) {
         inp.skipFully(3)
-        val len = inp.readInt()
-        inp.skipFully(len.coerceAtLeast(0))
+        val len = inp.readInt().coerceAtLeast(0)
+        if (len == 0) return
+        if (len > MAX_CUT_TEXT_BYTES) {
+            inp.skipFully(len)
+            return
+        }
+        val bytes = ByteArray(len).also { inp.readFully(it) }
+        _serverCutText.tryEmit(String(bytes, Charsets.ISO_8859_1))
     }
 
     override fun close() {
@@ -584,7 +652,23 @@ class RfbClient : Closeable {
         const val ENCODING_LAST_RECT = -224
         const val ENCODING_CURSOR = -239
         const val LAST_RECT_SENTINEL = 0xFFFF
+        const val MAX_CUT_TEXT_BYTES = 1_048_576
     }
+}
+
+/**
+ * Picks the strongest mutually supported security type.
+ *
+ * Previously preferred None (1) and 56-bit DES (2) over ARD Diffie-Hellman (30),
+ * which silently downgraded macOS hosts with a VNC password enabled. Now ARD DH is
+ * preferred whenever offered (unless no password is configured and None is offered).
+ */
+internal fun chooseSecurityType(offered: IntArray, hasPassword: Boolean): Int? = when {
+    !hasPassword && offered.contains(1) -> 1
+    offered.contains(ArdAuthentication.SecurityType) -> ArdAuthentication.SecurityType
+    offered.contains(2) -> 2
+    offered.contains(1) -> 1
+    else -> null
 }
 
 /** [DataInputStream.skipBytes] may skip fewer bytes than asked; RFB framing cannot tolerate that. */

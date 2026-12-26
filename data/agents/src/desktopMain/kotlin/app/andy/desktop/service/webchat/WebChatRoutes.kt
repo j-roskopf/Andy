@@ -58,9 +58,11 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.send
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -1019,6 +1021,27 @@ internal fun Application.installWebChatRoutes(
                 call.respondText("""{"ok":true}""", ContentType.Application.Json)
             }
 
+            get("/screen-helper/capabilities") {
+                call.respondText(
+                    MacScreenHelperService.capabilitiesJson().toString(),
+                    ContentType.Application.Json,
+                )
+            }
+
+            get("/screen-helper/focus") {
+                call.respondText(
+                    MacScreenHelperService.focusJson().toString(),
+                    ContentType.Application.Json,
+                )
+            }
+
+            get("/screen-helper/diagnostics") {
+                call.respondText(
+                    MacScreenHelperService.diagnosticsJson().toString(),
+                    ContentType.Application.Json,
+                )
+            }
+
             // Keep unknown /api paths as JSON 404s — never the SPA index.html (200 HTML).
             get("{...}") {
                 call.respondJsonError(HttpStatusCode.NotFound, "not found")
@@ -1031,6 +1054,31 @@ internal fun Application.installWebChatRoutes(
             }
             delete("{...}") {
                 call.respondJsonError(HttpStatusCode.NotFound, "not found")
+            }
+        }
+
+        webSocket("/ws/screen-helper/focus") {
+            if (call.attributes.getOrNull(NetworkAccessWsScopeRejectedKey) == true) {
+                close(CloseReason(NetworkAccessScopeFailureCloseCode.toShort(), "forbidden"))
+                return@webSocket
+            }
+            if (call.attributes.getOrNull(NetworkAccessWsAuthRejectedKey) == true) {
+                close(CloseReason(NetworkAccessAuthFailureCloseCode.toShort(), "unauthorized"))
+                return@webSocket
+            }
+            send(Frame.Text("""{"ok":true,"stream":"screen-focus"}"""))
+            try {
+                var lastPayload: String? = null
+                while (isActive) {
+                    val payload = MacScreenHelperService.focusJson().toString()
+                    if (payload != lastPayload) {
+                        lastPayload = payload
+                        send(Frame.Text(payload))
+                    }
+                    delay(250)
+                }
+            } catch (_: Exception) {
+                close(CloseReason(CloseReason.Codes.NORMAL, "closed"))
             }
         }
 

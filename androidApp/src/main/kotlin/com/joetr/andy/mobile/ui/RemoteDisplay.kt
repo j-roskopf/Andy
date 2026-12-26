@@ -85,6 +85,21 @@ internal fun fillScale(viewport: IntSize, crop: DisplayCrop): Float {
     )
 }
 
+/**
+ * Zoom value (in `(0, 1]`) that fits the entire [crop] inside [viewport] without clipping.
+ * Equal to `1f` when aspect ratios match; `< 1f` when a widescreen desktop is viewed on a
+ * portrait phone so the user can pinch out to inspect the full screen or tap Fit.
+ */
+internal fun fitZoom(viewport: IntSize, crop: DisplayCrop): Float {
+    val fill = fillScale(viewport, crop)
+    if (fill <= 0f || crop.width <= 0 || crop.height <= 0) return 1f
+    val contain = min(
+        viewport.width.toFloat() / crop.width.toFloat(),
+        viewport.height.toFloat() / crop.height.toFloat(),
+    )
+    return (contain / fill).coerceIn(0.1f, 1f)
+}
+
 internal fun drawnSize(viewport: IntSize, crop: DisplayCrop, zoom: Float): Pair<Float, Float> {
     val fill = fillScale(viewport, crop)
     if (fill <= 0f) return 0f to 0f

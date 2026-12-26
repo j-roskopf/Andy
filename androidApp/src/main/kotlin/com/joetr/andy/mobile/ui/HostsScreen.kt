@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -59,9 +60,12 @@ import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
 import app.andy.ui.theme.MonoFont
 import app.andy.ui.theme.andyTokens
+import com.joetr.andy.mobile.data.DiscoveredHost
 import com.joetr.andy.mobile.data.HostReachability
 import com.joetr.andy.mobile.data.HostRepository
 import com.joetr.andy.mobile.data.HostStatus
+import com.joetr.andy.mobile.data.MacDiscovery
+import com.joetr.andy.mobile.data.PhoneVpn
 import com.joetr.andy.mobile.data.SavedHost
 import com.joetr.andy.mobile.data.VncReachability
 import kotlinx.coroutines.launch
@@ -78,11 +82,30 @@ fun HostsScreen(
     modifier: Modifier = Modifier,
 ) {
     val tokens = andyTokens()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val statuses = remember { mutableStateMapOf<String, HostStatus>() }
     val selectedHost = hosts.firstOrNull { it.id == selectedHostId } ?: hosts.firstOrNull()
+    val discovery = remember(context) { MacDiscovery(context) }
+    var nearbyMacs by remember { mutableStateOf<List<DiscoveredHost>>(emptyList()) }
+    var resolvingName by remember { mutableStateOf<String?>(null) }
+    val vpn = remember(context) { PhoneVpn.current(context) }
+    val localNetwork = rememberLocalNetworkAccess()
+    val localNetworkGranted = localNetwork.granted
 
-    LaunchedEffect(hosts) {
+    LaunchedEffect(discovery, localNetworkGranted) {
+        if (!localNetworkGranted) {
+            nearbyMacs = emptyList()
+            return@LaunchedEffect
+        }
+        discovery.discover().collect { nearbyMacs = it }
+    }
+
+    LaunchedEffect(hosts, localNetworkGranted) {
+        if (!localNetworkGranted) {
+            hosts.forEach { host -> statuses[host.id] = HostStatus() }
+            return@LaunchedEffect
+        }
         hosts.forEach { host ->
             statuses[host.id] = HostStatus(HostReachability.Checking)
             val status = VncReachability.probe(host.vncHost(), host.vncPort)
@@ -90,13 +113,23 @@ fun HostsScreen(
         }
     }
 
+    val unaddedNearby = remember(nearbyMacs, hosts) {
+        val existingNames = hosts.map { it.displayName.lowercase() }.toSet()
+        nearbyMacs.filter { it.name.lowercase() !in existingNames }
+    }
+
     Box(modifier.background(tokens.palette.windowBg)) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (hosts.isNotEmpty()) {
+                val vpnLabel = when {
+                    vpn?.isTailscale == true -> " · Tailscale active"
+                    vpn != null -> " · VPN active"
+                    else -> ""
+                }
                 MobileHeader(
                     title = "Hosts",
-                    subtitle = selectedHost?.let { "${it.displayName} · ${it.vncHost()}:${it.vncPort}" }
-                        ?: "Select a laptop to remote into",
+                    subtitle = (selectedHost?.let { "${it.displayName} · ${it.vncHost()}:${it.vncPort}" }
+                        ?: "Select a laptop to remote into") + vpnLabel,
                 )
                 LazyColumn(
                     modifier = Modifier.weight(1f),
@@ -108,6 +141,11 @@ fun HostsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
                 ) {
+                    if (!localNetworkGranted) {
+                        item(key = "local_network_permission") {
+                            LocalNetworkAccessCard(onAllow = localNetwork.request)
+                        }
+                    }
                     items(hosts, key = { it.id }, contentType = { "host" }) { host ->
                         HostCard(
                             host = host,
@@ -117,18 +155,70 @@ fun HostsScreen(
                             onEdit = { onEditHost(host.id) },
                             onDelete = { scope.launch { repository.delete(host.id) } },
                             onProbe = {
-                                scope.launch {
-                                    statuses[host.id] = HostStatus(HostReachability.Checking)
-                                    statuses[host.id] =
-                                        VncReachability.probe(host.vncHost(), host.vncPort)
+                                if (!localNetworkGranted) {
+                                    localNetwork.request()
+                                } else {
+                                    scope.launch {
+                                        statuses[host.id] = HostStatus(HostReachability.Checking)
+                                        statuses[host.id] =
+                                            VncReachability.probe(host.vncHost(), host.vncPort)
+                                    }
                                 }
                             },
                             onOpenScreen = { onOpenScreen(host.id) },
                             onOpenProjects = { onOpenProjects(host.id) },
                         )
                     }
+                    if (unaddedNearby.isNotEmpty()) {
+                        item(key = "nearby_header") {
+                            Text(
+                                text = "Nearby on this network (Bonjour)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = tokens.palette.textTertiary,
+                                modifier = Modifier.padding(top = AndySpace.Space2),
+                            )
+                        }
+                        items(unaddedNearby, key = { "nearby_${it.name}" }) { discovered ->
+                            NearbyMacCard(
+                                name = discovered.name,
+                                resolving = resolvingName == discovered.name,
+                                onAdd = {
+                                    if (resolvingName != null) return@NearbyMacCard
+                                    if (!localNetworkGranted) {
+                                        localNetwork.request()
+                                        return@NearbyMacCard
+                                    }
+                                    resolvingName = discovered.name
+                                    scope.launch {
+                                        val resolved = discovery.resolve(discovered)
+                                        resolvingName = null
+                                        if (resolved != null) {
+                                            val newHost = SavedHost(
+                                                displayName = resolved.name,
+                                                address = resolved.host,
+                                                vncPort = resolved.port,
+                                            )
+                                            repository.upsert(newHost)
+                                            repository.selectHost(newHost.id)
+                                            onEditHost(newHost.id)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             } else {
+                if (!localNetworkGranted) {
+                    LocalNetworkAccessCard(
+                        onAllow = localNetwork.request,
+                        modifier = Modifier.padding(
+                            start = AndySpace.Space4,
+                            end = AndySpace.Space4,
+                            top = AndySpace.Space3,
+                        ),
+                    )
+                }
                 EmptyHosts(
                     Modifier
                         .weight(1f)
@@ -222,7 +312,7 @@ private fun HostCard(
     var menuOpen by remember { mutableStateOf(false) }
 
     val (tagLabel, tagVariant) = when (status.reachability) {
-        HostReachability.VncOpen -> "Online" to StatusDotVariant.Success
+        HostReachability.VncOpen -> (if (status.isAppleServer) "Mac HP" else "Online") to StatusDotVariant.Success
         HostReachability.Checking -> "Checking" to StatusDotVariant.Warning
         HostReachability.Unreachable -> "Offline" to StatusDotVariant.Error
         HostReachability.Unknown -> "Idle" to StatusDotVariant.Neutral
@@ -389,6 +479,60 @@ private fun HostCard(
                 Spacer(Modifier.width(AndySpace.Space2))
                 Text("Projects")
             }
+        }
+    }
+}
+
+@Composable
+private fun NearbyMacCard(
+    name: String,
+    resolving: Boolean,
+    onAdd: () -> Unit,
+) {
+    val tokens = andyTokens()
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = !resolving, onClick = onAdd),
+        variant = CardVariant.Default,
+        shape = AndyShape.Sheet,
+        backgroundColor = tokens.palette.sidebarBg,
+        borderColor = tokens.palette.borderMedium,
+        contentPadding = PaddingValues(AndySpace.Space3),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+        ) {
+            LucideIcon(
+                Lucide.Monitor,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = tokens.accent,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = DisplayFont,
+                    fontWeight = FontWeight.SemiBold,
+                    color = tokens.palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (resolving) "Resolving address…" else "Tap to add via Bonjour (_rfb._tcp)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.palette.textTertiary,
+                )
+            }
+            LucideIcon(
+                Lucide.Plus,
+                contentDescription = "Add $name",
+                modifier = Modifier.size(18.dp),
+                tint = tokens.accent,
+            )
         }
     }
 }

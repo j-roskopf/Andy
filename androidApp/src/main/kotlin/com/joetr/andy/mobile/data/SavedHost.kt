@@ -19,10 +19,24 @@ data class SavedHost(
     val networkAccessBaseUrl: String = "",
     val notes: String = "",
     /**
-     * Optional macOS account name for ARD auth. Leave blank when using the
-     * Screen Sharing “VNC viewers may control screen with password” password.
+     * macOS account short name (or full name) for SRP-6a / ARD authentication.
+     * Required for Apple High Performance mode (HEVC + audio + encrypted session).
+     * Leave blank for legacy VNC password-only servers (Linux x11vnc/wayvnc).
      */
     val vncUsername: String = "",
+    /**
+     * TOFU downgrade protection: once a Mac authenticates via SRP-6a + encrypted record layer,
+     * refuse weaker unauthenticated/unencrypted logins before sending the password.
+     * Automatically reset if the user edits [address] or [vncPort].
+     */
+    val macProvedItself: Boolean = false,
+    /**
+     * Alternate LAN / VPN addresses learned from `andyd` on this Mac, used as automatic failover
+     * when the primary address does not answer.
+     */
+    val alternateAddresses: List<String> = emptyList(),
+    /** When true, unlocking the saved Screen Sharing password requires biometric / screen lock. */
+    val requireBiometric: Boolean = false,
 ) {
     fun resolvedNetworkAccessBaseUrl(): String {
         val trimmed = networkAccessBaseUrl.trim().trimEnd('/')
@@ -43,6 +57,10 @@ data class SavedHost(
             else -> trimmed.substringBefore(':')
         }
     }
+
+    /** AES-GCM AAD binding string tying saved Screen Sharing credentials to this exact target. */
+    fun vncCredentialAad(): ByteArray =
+        "$id\n${vncHost().lowercase()}\n$vncPort".toByteArray(Charsets.UTF_8)
 }
 
 enum class HostReachability {
@@ -55,4 +73,5 @@ enum class HostReachability {
 data class HostStatus(
     val reachability: HostReachability = HostReachability.Unknown,
     val message: String? = null,
+    val isAppleServer: Boolean = false,
 )
