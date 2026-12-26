@@ -6,6 +6,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -165,24 +166,30 @@ class AndyDesktopScreenshotTest {
                     waitForIdle()
                     when (scenario) {
                         AndyScreenshotScenario.ProjectsProfiles -> {
-                            onNodeWithContentDescription("Open project navigation").performClick()
-                            waitForIdle()
+                            if (onAllNodesWithContentDescription("Open project navigation").fetchSemanticsNodes().isNotEmpty()) {
+                                onNodeWithContentDescription("Open project navigation").performClick()
+                                waitForIdle()
+                            }
                             onNodeWithText("Tasks").performClick()
                             waitForIdle()
                             onNodeWithText("Profiles").performClick()
                             waitForIdle()
                         }
                         AndyScreenshotScenario.ProjectsNewBuild -> {
-                            onNodeWithContentDescription("Open project navigation").performClick()
-                            waitForIdle()
+                            if (onAllNodesWithContentDescription("Open project navigation").fetchSemanticsNodes().isNotEmpty()) {
+                                onNodeWithContentDescription("Open project navigation").performClick()
+                                waitForIdle()
+                            }
                             onNodeWithText("Tasks").performClick()
                             waitForIdle()
                             onNodeWithText("New build").performClick()
                             waitForIdle()
                         }
                         AndyScreenshotScenario.ProjectsNewSpec -> {
-                            onNodeWithContentDescription("Open project navigation").performClick()
-                            waitForIdle()
+                            if (onAllNodesWithContentDescription("Open project navigation").fetchSemanticsNodes().isNotEmpty()) {
+                                onNodeWithContentDescription("Open project navigation").performClick()
+                                waitForIdle()
+                            }
                             onNodeWithText("Tasks").performClick()
                             waitForIdle()
                             onNodeWithText("New spec").performClick()
@@ -217,8 +224,10 @@ class AndyDesktopScreenshotTest {
                             waitForIdle()
                         }
                         AndyScreenshotScenario.ProjectsKanbanBoard -> {
-                            onNodeWithContentDescription("Open project navigation").performClick()
-                            waitForIdle()
+                            if (onAllNodesWithContentDescription("Open project navigation").fetchSemanticsNodes().isNotEmpty()) {
+                                onNodeWithContentDescription("Open project navigation").performClick()
+                                waitForIdle()
+                            }
                             onNodeWithText("Kanban").performClick()
                             waitForIdle()
                         }

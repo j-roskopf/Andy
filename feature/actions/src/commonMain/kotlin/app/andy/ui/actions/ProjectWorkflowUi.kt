@@ -154,7 +154,11 @@ internal fun ProjectWorkflowList(
                 Text("Task workflows", color = TextPrimary, fontFamily = DisplayFont, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                 Text("Specs feed build + optional review + verification loops", color = TextSecondary, fontFamily = MonoFont, fontSize = 10.sp)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedButton(onClick = onProfiles) { Text("Profiles") }
                 OutlinedButton(onClick = onNewBuild) { Text("New build") }
                 Button(onClick = onNewSpec, colors = primaryButtonColors()) { Text("New spec") }

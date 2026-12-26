@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,20 +39,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.andy.ui.components.Badge
 import app.andy.ui.components.BadgeVariant
 import app.andy.ui.components.Button
-import app.andy.ui.components.Card
-import app.andy.ui.components.CardVariant
 import app.andy.ui.components.EmptyState
 import app.andy.ui.components.IconButton
 import app.andy.ui.components.Lucide
 import app.andy.ui.components.LucideIcon
-import app.andy.ui.components.OutlinedButton
+import app.andy.ui.components.SegmentedControl
 import app.andy.ui.components.StatusDot
 import app.andy.ui.components.StatusDotVariant
 import app.andy.ui.components.ThinkingOrb
 import app.andy.ui.theme.AndyLayout
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
-import app.andy.ui.theme.Cyan
 import app.andy.ui.theme.DisplayFont
 import app.andy.ui.theme.andyTokens
 import com.joetr.andy.mobile.data.HostRepository
@@ -93,16 +89,16 @@ fun ProjectsScreen(
             icon = {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .clip(AndyShape.Sheet)
-                        .background(tokens.palette.surfaceRaised)
-                        .border(1.dp, tokens.palette.borderMedium, AndyShape.Sheet),
+                        .size(48.dp)
+                        .clip(AndyShape.Interactive)
+                        .background(tokens.palette.surfacePopover)
+                        .border(1.dp, tokens.palette.borderMedium, AndyShape.Interactive),
                     contentAlignment = Alignment.Center,
                 ) {
                     LucideIcon(
                         Lucide.Monitor,
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(22.dp),
                         tint = tokens.palette.textTertiary,
                     )
                 }
@@ -305,11 +301,9 @@ fun ProjectsScreen(
                         .fillMaxWidth()
                         .padding(horizontal = AndySpace.Space4),
                 ) {
-                    Card(
+                    MobileCard(
                         modifier = Modifier.fillMaxWidth(),
-                        variant = CardVariant.Default,
-                        shape = AndyShape.Sheet,
-                        contentPadding = PaddingValues(AndySpace.Space5),
+                        contentPadding = PaddingValues(AndySpace.Space4),
                         verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
                     ) {
                         Row(
@@ -320,11 +314,11 @@ fun ProjectsScreen(
                                 Lucide.Lock,
                                 contentDescription = null,
                                 tint = tokens.accent,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                             Text(
                                 "Sign in",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontFamily = DisplayFont,
                                 fontWeight = FontWeight.SemiBold,
                                 color = tokens.palette.textPrimary,
@@ -333,33 +327,13 @@ fun ProjectsScreen(
                         Text(
                             "Use your master password, or a Network Access token / one-time login code from Andy Desktop → Settings → MCP.",
                             color = tokens.palette.textSecondary,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            OutlinedButton(
-                                onClick = { authModePassword = true },
-                                shape = AndyShape.Interactive,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    "Password",
-                                    color = if (authModePassword) tokens.accent else tokens.palette.textSecondary,
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = { authModePassword = false },
-                                shape = AndyShape.Interactive,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    "Token / code",
-                                    color = if (!authModePassword) tokens.accent else tokens.palette.textSecondary,
-                                )
-                            }
-                        }
+                        SegmentedControl(
+                            options = listOf("Password", "Token / code"),
+                            selectedIndex = if (authModePassword) 0 else 1,
+                            onSelect = { index -> authModePassword = index == 0 },
+                        )
                         MobileField(
                             label = if (authModePassword) "Master password" else "Access token or login code",
                             value = authCredentialInput,
@@ -502,22 +476,13 @@ fun ProjectsScreen(
             }
         }
         if (signedIn && !showFullLoading) {
-            FloatingActionButton(
+            MobileFab(
                 onClick = onNewChat,
+                contentDescription = "New chat",
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(AndySpace.Space4),
-                containerColor = tokens.accent,
-                contentColor = tokens.onAccent,
-                shape = AndyShape.Sheet,
-            ) {
-                LucideIcon(
-                    Lucide.Plus,
-                    contentDescription = "New chat",
-                    modifier = Modifier.size(24.dp),
-                    tint = tokens.onAccent,
-                )
-            }
+            )
         }
     }
 }
@@ -534,8 +499,8 @@ private fun ProjectsLoadingState(
             verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
         ) {
             ThinkingOrb(
-                size = 48.dp,
-                color = Cyan,
+                size = 40.dp,
+                color = tokens.accent,
                 contentDescription = label,
             )
             Text(
@@ -554,17 +519,15 @@ private fun ProjectHeader(
     onToggle: () -> Unit,
 ) {
     val tokens = andyTokens()
-    Card(
+    MobileCard(
         modifier = Modifier.fillMaxWidth(),
-        variant = CardVariant.Default,
-        shape = AndyShape.Sheet,
         contentPadding = PaddingValues(0.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggle)
-                .padding(AndySpace.Space4),
+                .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space3),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
         ) {
@@ -572,19 +535,27 @@ private fun ProjectHeader(
                 if (expanded) Lucide.ChevronUp else Lucide.ChevronDown,
                 contentDescription = null,
                 tint = tokens.palette.textTertiary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(16.dp),
             )
-            LucideIcon(
-                Lucide.Folder,
-                contentDescription = null,
-                tint = tokens.accent,
-                modifier = Modifier.size(18.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(AndyShape.Row)
+                    .background(tokens.accentSubtle),
+                contentAlignment = Alignment.Center,
+            ) {
+                LucideIcon(
+                    Lucide.Folder,
+                    contentDescription = null,
+                    tint = tokens.accent,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
             Text(
                 group.projectName,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.bodyMedium,
                 fontFamily = DisplayFont,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = tokens.palette.textPrimary,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
@@ -605,9 +576,9 @@ private fun ArchivedSectionHeader(count: Int) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                start = AndySpace.Space5,
+                start = AndySpace.Space6,
                 end = AndySpace.Space4,
-                top = AndySpace.Space3,
+                top = AndySpace.Space2,
                 bottom = AndySpace.Space1,
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -617,11 +588,11 @@ private fun ArchivedSectionHeader(count: Int) {
             Lucide.Clock,
             contentDescription = null,
             tint = tokens.palette.textTertiary,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(12.dp),
         )
         Text(
             "Archived ($count)",
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = tokens.palette.textTertiary,
         )
     }
@@ -643,13 +614,13 @@ private fun ChatRow(chat: ChatDto, onClick: () -> Unit, archived: Boolean = fals
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(
-                start = AndySpace.Space5,
+                start = AndySpace.Space7,
                 end = AndySpace.Space4,
                 top = AndySpace.Space2,
                 bottom = AndySpace.Space2,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
     ) {
         if (attentionVariant != null) {
             StatusDot(variant = attentionVariant)
@@ -659,27 +630,28 @@ private fun ChatRow(chat: ChatDto, onClick: () -> Unit, archived: Boolean = fals
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 chat.title.ifBlank { chat.prompt.take(48).ifBlank { chat.id } },
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = if (archived) tokens.palette.textSecondary else tokens.palette.textPrimary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
             Text(
                 listOfNotNull(
                     chat.agent.takeIf { it.isNotBlank() },
                     chat.displayStatusLabel().takeIf { it.isNotBlank() },
                     "Archived".takeIf { archived },
                 ).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = tokens.palette.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         LucideIcon(
             Lucide.ChevronRight,
             contentDescription = null,
             tint = tokens.palette.textTertiary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(14.dp),
         )
     }
 }

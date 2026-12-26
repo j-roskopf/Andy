@@ -118,9 +118,9 @@ fun SlashCommandSuggestions(
         modifier
             .fillMaxWidth()
             .heightIn(max = 220.dp)
-            .clip(AndyShape.Sheet)
-            .border(1.dp, tokens.palette.borderMedium, AndyShape.Sheet)
-            .background(tokens.palette.surfaceRaised)
+            .clip(AndyShape.Menu)
+            .border(1.dp, tokens.palette.borderMedium, AndyShape.Menu)
+            .background(tokens.palette.surfacePopover)
             .verticalScroll(rememberScrollState())
             .padding(vertical = AndySpace.Space1),
         verticalArrangement = Arrangement.spacedBy(AndySpace.Space1),

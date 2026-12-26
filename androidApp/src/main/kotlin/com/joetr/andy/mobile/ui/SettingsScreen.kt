@@ -5,25 +5,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,19 +36,21 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.andy.service.AppUpdateService
 import app.andy.service.AppUpdateState
-import app.andy.ui.components.Card
-import app.andy.ui.components.CardVariant
+import app.andy.ui.components.AndySwitch
+import app.andy.ui.components.Button
 import app.andy.ui.components.Lucide
 import app.andy.ui.components.LucideIcon
+import app.andy.ui.components.OutlinedButton
+import app.andy.ui.components.ProgressBar
+import app.andy.ui.components.SegmentedControl
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
-import app.andy.ui.theme.Green
 import app.andy.ui.theme.MonoFont
-import app.andy.ui.theme.Rust
 import app.andy.ui.theme.andyTokens
 import app.andy.updates.AndyBuildInfo
 import com.joetr.andy.mobile.data.HostRepository
+import com.joetr.andy.mobile.data.MobileThemeMode
 import com.joetr.andy.mobile.data.ScreenDisplayMode
 import com.joetr.andy.mobile.data.ScreenPointerMode
 import com.joetr.andy.mobile.data.ScreenSharingPreferences
@@ -71,9 +67,6 @@ import kotlinx.coroutines.launch
 private const val ProjectGitHubUrl = "https://github.com/j-roskopf/Andy"
 private const val ReleasesGitHubUrl = "https://github.com/j-roskopf/Andy/releases"
 
-/** Material-ish control radius — avoids the desktop/macOS pill look. */
-private val SettingsControlShape = RoundedCornerShape(12.dp)
-
 @Composable
 fun SettingsScreen(
     updates: AppUpdateService,
@@ -81,6 +74,8 @@ fun SettingsScreen(
     hostRepository: HostRepository? = null,
     networkClient: NetworkAccessClient? = null,
     hostDisplayName: String? = null,
+    themeMode: MobileThemeMode = MobileThemeMode.Dark,
+    onThemeModeChange: (MobileThemeMode) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val tokens = andyTokens()
@@ -147,24 +142,35 @@ fun SettingsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
         ) {
+            item(key = "appearance") {
+                SettingsCard {
+                    SettingsSectionTitle("Appearance")
+                    Text(
+                        "The Andy workspace theme: true-black dark surfaces, zinc-25 light surfaces, hairline borders, and one blue action accent.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.palette.textSecondary,
+                    )
+                    SegmentedControl(
+                        options = listOf("Dark", "Light"),
+                        selectedIndex = if (themeMode == MobileThemeMode.Light) 1 else 0,
+                        onSelect = { index ->
+                            onThemeModeChange(
+                                if (index == 0) MobileThemeMode.Dark else MobileThemeMode.Light,
+                            )
+                        },
+                    )
+                    Text(
+                        "Active: ${if (themeMode == MobileThemeMode.Light) "Light" else "Dark"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFont,
+                        color = tokens.palette.textTertiary,
+                    )
+                }
+            }
             if (hostRepository != null) {
                 item(key = "screen_sharing") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        variant = CardVariant.Default,
-                        shape = AndyShape.Sheet,
-                        backgroundColor = tokens.palette.surfaceRaised,
-                        borderColor = tokens.palette.borderMedium,
-                        contentPadding = PaddingValues(AndySpace.Space4),
-                        verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
-                    ) {
-                        Text(
-                            "Mac Screen Sharing",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = DisplayFont,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.palette.textPrimary,
-                        )
+                    SettingsCard {
+                        SettingsSectionTitle("Mac Screen Sharing")
                         Text(
                             "Choose whether to mirror your Mac's physical display (keeps the Mac screen on) or use a 60fps HEVC virtual display (macOS turns the Mac screen off while connected).",
                             style = MaterialTheme.typography.bodyMedium,
@@ -250,27 +256,13 @@ fun SettingsScreen(
                 }
             }
             item(key = "notifications") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    variant = CardVariant.Default,
-                    shape = AndyShape.Sheet,
-                    backgroundColor = tokens.palette.surfaceRaised,
-                    borderColor = tokens.palette.borderMedium,
-                    contentPadding = PaddingValues(AndySpace.Space4),
-                    verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
-                ) {
-                    Text(
-                        "Notifications",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = DisplayFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.palette.textPrimary,
-                    )
+                SettingsCard {
+                    SettingsSectionTitle("Notifications")
                     Text(
                         "Andy listens for chats that finish, fail, or need your input. " +
                             "Listening needs a foreground service, which Android requires to show " +
                             "an ongoing notification.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = tokens.palette.textSecondary,
                     )
                     SettingsToggleRow(
@@ -291,27 +283,13 @@ fun SettingsScreen(
                 }
             }
             item(key = "voice") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    variant = CardVariant.Default,
-                    shape = AndyShape.Sheet,
-                    backgroundColor = tokens.palette.surfaceRaised,
-                    borderColor = tokens.palette.borderMedium,
-                    contentPadding = PaddingValues(AndySpace.Space4),
-                    verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
-                ) {
-                    Text(
-                        "New thread from voice",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = DisplayFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.palette.textPrimary,
-                    )
+                SettingsCard {
+                    SettingsSectionTitle("New thread from voice")
                     Text(
                         "Defaults for the launcher shortcut and voice-assistant action. " +
                             "Stored on this phone only — they do not sync with Andy Desktop." +
                             (hostDisplayName?.let { " Pickers use agents and projects from $it." } ?: ""),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = tokens.palette.textSecondary,
                     )
                     if (networkClient == null) {
@@ -393,25 +371,11 @@ fun SettingsScreen(
             }
             if (networkClient != null) {
                 item(key = "transcript") {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        variant = CardVariant.Default,
-                        shape = AndyShape.Sheet,
-                        backgroundColor = tokens.palette.surfaceRaised,
-                        borderColor = tokens.palette.borderMedium,
-                        contentPadding = PaddingValues(AndySpace.Space4),
-                        verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
-                    ) {
-                        Text(
-                            "Transcript",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontFamily = DisplayFont,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.palette.textPrimary,
-                        )
+                    SettingsCard {
+                        SettingsSectionTitle("Transcript")
                         Text(
                             "How thinking steps and tool calls appear in agent chats. Shared with Andy Desktop.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = tokens.palette.textSecondary,
                         )
                         if (transcriptError != null) {
@@ -425,7 +389,7 @@ fun SettingsScreen(
                             label = "Show thinking on timeline",
                             description = "Keeps each thinking step as its own expanded row. Thoughts are not folded into the collapsed tool activity summary.",
                             checked = transcriptPrefs.showThinkingOnTimeline,
-                            enabled = networkClient != null,
+                            enabled = true,
                             onCheckedChange = { value ->
                                 scope.launch {
                                     runCatching {
@@ -442,7 +406,7 @@ fun SettingsScreen(
                             label = "Auto-expand tool sections",
                             description = "Opens each tool call and file edit when it appears. You can still collapse sections manually.",
                             checked = transcriptPrefs.autoExpandToolSections,
-                            enabled = networkClient != null,
+                            enabled = true,
                             onCheckedChange = { value ->
                                 scope.launch {
                                     runCatching {
@@ -459,7 +423,7 @@ fun SettingsScreen(
                             label = "Collapse activity between messages",
                             description = "Groups consecutive tool steps into one block between user and assistant messages. Thinking stays separate when shown on the timeline.",
                             checked = transcriptPrefs.collapseActivityBetweenMessages,
-                            enabled = networkClient != null,
+                            enabled = true,
                             onCheckedChange = { value ->
                                 scope.launch {
                                     runCatching {
@@ -478,25 +442,11 @@ fun SettingsScreen(
                 }
             }
             item(key = "about") {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    variant = CardVariant.Default,
-                    shape = AndyShape.Sheet,
-                    backgroundColor = tokens.palette.surfaceRaised,
-                    borderColor = tokens.palette.borderMedium,
-                    contentPadding = PaddingValues(AndySpace.Space4),
-                    verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
-                ) {
-                    Text(
-                        "About Andy",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontFamily = DisplayFont,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.palette.textPrimary,
-                    )
+                SettingsCard {
+                    SettingsSectionTitle("About Andy")
                     Text(
                         "Remote companion for Andy Desktop. Version and updates come from GitHub Releases.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = tokens.palette.textSecondary,
                     )
                     AboutDetailBlock(
@@ -513,16 +463,8 @@ fun SettingsScreen(
                                     Intent(Intent.ACTION_VIEW, ProjectGitHubUrl.toUri()),
                                 )
                             },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            shape = SettingsControlShape,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = tokens.palette.textPrimary,
-                            ),
-                            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
-                                brush = androidx.compose.ui.graphics.SolidColor(tokens.palette.borderMedium),
-                            ),
+                            modifier = Modifier.weight(1f),
+                            shape = AndyShape.Interactive,
                         ) {
                             Text("GitHub")
                         }
@@ -532,23 +474,15 @@ fun SettingsScreen(
                                     Intent(Intent.ACTION_VIEW, ReleasesGitHubUrl.toUri()),
                                 )
                             },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp),
-                            shape = SettingsControlShape,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = tokens.palette.textPrimary,
-                            ),
-                            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
-                                brush = androidx.compose.ui.graphics.SolidColor(tokens.palette.borderMedium),
-                            ),
+                            modifier = Modifier.weight(1f),
+                            shape = AndyShape.Interactive,
                         ) {
                             Text("Releases")
                             Spacer(Modifier.width(AndySpace.Space1))
                             LucideIcon(
                                 Lucide.SquareArrowOutUpRight,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(14.dp),
                                 tint = LocalContentColor.current,
                             )
                         }
@@ -571,6 +505,28 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun SettingsCard(
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    MobileCard(
+        modifier = Modifier.fillMaxWidth(),
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingsSectionTitle(text: String) {
+    val tokens = andyTokens()
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        fontFamily = DisplayFont,
+        fontWeight = FontWeight.SemiBold,
+        color = tokens.palette.textPrimary,
+    )
+}
+
+@Composable
 private fun AboutDetailBlock(
     version: String,
     repository: String,
@@ -579,9 +535,10 @@ private fun AboutDetailBlock(
     Column(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, tokens.palette.border, AndyShape.Sheet)
-            .background(tokens.palette.sidebarBg, AndyShape.Sheet)
-            .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
+            .clip(AndyShape.Interactive)
+            .background(tokens.palette.windowBg, AndyShape.Interactive)
+            .border(1.dp, tokens.palette.border, AndyShape.Interactive)
+            .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space1),
     ) {
         AboutDetailRow(label = "Version", value = version)
         AboutDetailRow(label = "Repository", value = repository)
@@ -638,9 +595,9 @@ private fun UpdatesCard(
         is AppUpdateState.Failed -> updateState.message
     }
     val statusColor = when (updateState) {
-        is AppUpdateState.Available -> Rust
-        is AppUpdateState.Failed -> Rust
-        AppUpdateState.Current -> Green
+        is AppUpdateState.Available -> tokens.accent
+        is AppUpdateState.Failed -> tokens.error
+        AppUpdateState.Current -> tokens.success
         else -> tokens.palette.textSecondary
     }
     val buttonLabel = when (updateState) {
@@ -652,25 +609,13 @@ private fun UpdatesCard(
     val onClick = if (updateState is AppUpdateState.Available) onInstallUpdate else onCheckForUpdates
     val progress = (updateState as? AppUpdateState.Installing)?.progress
 
-    Card(
+    MobileCard(
         modifier = Modifier.fillMaxWidth(),
-        variant = CardVariant.Default,
-        shape = AndyShape.Sheet,
-        backgroundColor = tokens.palette.surfaceRaised,
-        borderColor = tokens.palette.borderMedium,
-        contentPadding = PaddingValues(AndySpace.Space4),
-        verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
     ) {
-        Text(
-            "Updates",
-            style = MaterialTheme.typography.titleMedium,
-            fontFamily = DisplayFont,
-            fontWeight = FontWeight.SemiBold,
-            color = tokens.palette.textPrimary,
-        )
+        SettingsSectionTitle("Updates")
         Text(
             subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = statusColor,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
@@ -686,32 +631,23 @@ private fun UpdatesCard(
             }
         }
         if (installing && progress != null) {
-            LinearProgressIndicator(
-                progress = { progress },
+            ProgressBar(
                 modifier = Modifier.fillMaxWidth(),
-                color = tokens.accent,
-                trackColor = tokens.palette.border,
+                value = progress * 100f,
+                max = 100f,
+                indeterminate = false,
             )
         } else if (installing || checking) {
-            LinearProgressIndicator(
+            ProgressBar(
                 modifier = Modifier.fillMaxWidth(),
-                color = tokens.accent,
-                trackColor = tokens.palette.border,
+                indeterminate = true,
             )
         }
         Button(
             onClick = onClick,
             enabled = !checking && !installing,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp),
-            shape = SettingsControlShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = tokens.accent,
-                contentColor = tokens.onAccent,
-                disabledContainerColor = tokens.palette.border,
-                disabledContentColor = tokens.palette.textTertiary,
-            ),
+            modifier = Modifier.fillMaxWidth(),
+            shape = AndyShape.Interactive,
         ) {
             Text(buttonLabel)
         }
@@ -745,22 +681,10 @@ private fun SettingsToggleRow(
                 color = tokens.palette.textSecondary,
             )
         }
-        Switch(
+        AndySwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = tokens.onAccent,
-                checkedTrackColor = tokens.accent,
-                checkedBorderColor = tokens.accent,
-                uncheckedThumbColor = tokens.palette.textSecondary,
-                uncheckedTrackColor = tokens.palette.surfaceHover,
-                uncheckedBorderColor = tokens.palette.borderMedium,
-                disabledCheckedThumbColor = tokens.palette.textTertiary,
-                disabledCheckedTrackColor = tokens.palette.border,
-                disabledUncheckedThumbColor = tokens.palette.textTertiary,
-                disabledUncheckedTrackColor = tokens.palette.border,
-            ),
         )
     }
 }

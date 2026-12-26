@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -228,22 +226,13 @@ fun HostsScreen(
             }
         }
         if (hosts.isNotEmpty()) {
-            FloatingActionButton(
+            MobileFab(
                 onClick = onAddHost,
+                contentDescription = "Add host",
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(AndySpace.Space4),
-                containerColor = tokens.accent,
-                contentColor = tokens.onAccent,
-                shape = AndyShape.Sheet,
-            ) {
-                LucideIcon(
-                    Lucide.Plus,
-                    contentDescription = "Add host",
-                    modifier = Modifier.size(24.dp),
-                    tint = tokens.onAccent,
-                )
-            }
+            )
         }
     }
 }
@@ -262,16 +251,16 @@ private fun EmptyHosts(modifier: Modifier = Modifier, onAddHost: () -> Unit) {
             icon = {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .clip(AndyShape.Sheet)
-                        .background(tokens.palette.surfaceRaised)
-                        .border(1.dp, tokens.palette.borderMedium, AndyShape.Sheet),
+                        .size(48.dp)
+                        .clip(AndyShape.Interactive)
+                        .background(tokens.palette.surfacePopover)
+                        .border(1.dp, tokens.palette.borderMedium, AndyShape.Interactive),
                     contentAlignment = Alignment.Center,
                 ) {
                     LucideIcon(
                         Lucide.Monitor,
                         contentDescription = null,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(22.dp),
                         tint = tokens.palette.textTertiary,
                     )
                 }
@@ -328,8 +317,8 @@ private fun HostCard(
             },
         variant = CardVariant.Default,
         shape = AndyShape.Sheet,
-        backgroundColor = if (selected) tokens.palette.surfaceSelected else tokens.palette.surfaceRaised,
-        borderColor = if (selected) tokens.accent.copy(alpha = 0.55f) else tokens.palette.borderMedium,
+        backgroundColor = if (selected) tokens.palette.surfaceSelected else tokens.palette.surfacePopover,
+        borderColor = if (selected) tokens.accent.copy(alpha = 0.45f) else tokens.palette.borderMedium,
         contentPadding = PaddingValues(AndySpace.Space4),
         verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
     ) {
@@ -341,7 +330,7 @@ private fun HostCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(AndyShape.Interactive)
-                    .background(if (selected) tokens.accentSubtle else tokens.palette.sidebarBg)
+                    .background(if (selected) tokens.accentSubtle else tokens.palette.surfaceRaised)
                     .border(
                         1.dp,
                         if (selected) tokens.accent.copy(alpha = 0.40f) else tokens.palette.borderMedium,
@@ -496,7 +485,7 @@ private fun NearbyMacCard(
             .clickable(enabled = !resolving, onClick = onAdd),
         variant = CardVariant.Default,
         shape = AndyShape.Sheet,
-        backgroundColor = tokens.palette.sidebarBg,
+        backgroundColor = tokens.palette.surfacePopover,
         borderColor = tokens.palette.borderMedium,
         contentPadding = PaddingValues(AndySpace.Space3),
     ) {
@@ -533,57 +522,6 @@ private fun NearbyMacCard(
                 modifier = Modifier.size(18.dp),
                 tint = tokens.accent,
             )
-        }
-    }
-}
-
-@Composable
-fun MobileHeader(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-    icon: (@Composable () -> Unit)? = null,
-    actions: (@Composable RowScope.() -> Unit)? = null,
-) {
-    val tokens = andyTokens()
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                start = AndySpace.Space4,
-                end = AndySpace.Space4,
-                top = AndySpace.Space5,
-                bottom = AndySpace.Space3,
-            ),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space3),
-        ) {
-            if (icon != null) {
-                icon()
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.displayMedium,
-                    fontFamily = DisplayFont,
-                    color = tokens.palette.textPrimary,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.palette.textSecondary,
-                )
-            }
-            if (actions != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions,
-                )
-            }
         }
     }
 }

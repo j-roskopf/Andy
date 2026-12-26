@@ -2,6 +2,7 @@ package app.andy.ui.actions
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -182,9 +183,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 
 private data class EditingProject(val project: ActionProject?)
-private data class EditingAction(val projectId: String, val action: ProjectAction?)
 private data class ProjectChatLists(val active: List<AgentTask>, val archived: List<AgentTask>)
-private data class SpecEditorSeed(val title: String, val brief: String)
 
 private val ProjectChatSort =
     compareByDescending<AgentTask> { it.createdAtMillis }
@@ -194,21 +193,9 @@ private fun isWorkflowAgentBusy(task: AgentTask): Boolean =
     task.workflowTaskId != null &&
         (isSessionWorking(task) || isChatLaunching(task) || isChatRelaunching(task))
 
-private enum class ProjectCanvas(val label: String) {
-    Chat("Chat"),
-    Timeline("Timeline"),
-    Tasks("Tasks"),
-    Artifacts("Artifacts"),
-    Automations("Automations"),
-    Kanban("Kanban"),
-    Runbook("Runbook"),
-    Scratchpad("Scratchpad"),
-    Worktrees("Worktrees"),
-}
-
 private const val RecentSessionsPerProject = 5
 private const val ShowMoreSessionsIncrement = 20
-private val ProjectNavigatorWidth = 208.dp
+private val ProjectNavigatorWidth = 272.dp
 private val ProjectNavigatorTopStrip = 44.dp
 
 /**
@@ -239,6 +226,8 @@ private fun ProjectCockpit(
     workspaceState: WorkspaceState,
     onUpdateWorkspace: ((WorkspaceState) -> WorkspaceState) -> Unit,
     onViewedTaskChange: (String?) -> Unit,
+    activeProjectCanvas: (String) -> ProjectCanvas?,
+    onOpenProjectCanvas: (String, ProjectCanvas, String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val agentCliStatuses by services.agentRuns.cliStatuses.collectAsState()
@@ -250,39 +239,27 @@ private fun ProjectCockpit(
     val mergeRemoteProjects = workspaceState.mergeRemoteProjects
     var selectedProjectId by remember { mutableStateOf<String?>(null) }
     var selectedTaskId by remember { mutableStateOf<String?>(null) }
-    var selectedWorkflowTaskId by remember { mutableStateOf<String?>(null) }
     var initialWorkflowSelectionApplied by remember { mutableStateOf(false) }
-    var canvas by remember {
-        mutableStateOf(
-            ProjectCanvas.entries.firstOrNull { it.label.equals(initialCanvasLabel, ignoreCase = true) }
-                ?: ProjectCanvas.Chat,
-        )
-    }
-    LaunchedEffect(canvas, selectedProjectId) {
+    var initialCanvasApplied by remember { mutableStateOf(false) }
+    val activeCanvas = selectedProjectId?.let(activeProjectCanvas) ?: ProjectCanvas.Chat
+    LaunchedEffect(activeCanvas, selectedProjectId) {
         val projectId = selectedProjectId ?: return@LaunchedEffect
         services.plugins.emitEvent(
             event = "tab.focused",
             data = mapOf(
-                "tab_id" to canvas.name.lowercase(),
-                "tab_label" to canvas.label,
+                "tab_id" to activeCanvas.name.lowercase(),
+                "tab_label" to activeCanvas.label,
                 "workspace_id" to projectId,
             ),
             context = app.andy.model.PluginInvocationContext(
                 workspaceId = projectId,
-                tabId = canvas.name.lowercase(),
-                tabLabel = canvas.label,
+                tabId = activeCanvas.name.lowercase(),
+                tabLabel = activeCanvas.label,
             ),
         )
     }
-    var selectedArtifactId by remember { mutableStateOf<String?>(null) }
     var commandPaletteOpen by remember { mutableStateOf(false) }
     var editingProject by remember { mutableStateOf<EditingProject?>(null) }
-    var editingAction by remember { mutableStateOf<EditingAction?>(null) }
-    var specEditorOpen by remember { mutableStateOf(false) }
-    var specEditorSeed by remember { mutableStateOf<SpecEditorSeed?>(null) }
-    var editingSpec by remember { mutableStateOf<ProjectTask?>(null) }
-    var buildEditor by remember { mutableStateOf<BuildEditorSeed?>(null) }
-    var profilesOpen by remember { mutableStateOf(false) }
     var pendingConfirmation by remember { mutableStateOf<PendingConfirmation?>(null) }
     /** Host being switched to on behalf of a merged "other host" project row. */
     var switchingToHost by remember { mutableStateOf<ProjectHost?>(null) }
@@ -311,7 +288,6 @@ private fun ProjectCockpit(
     val config = if (switchingHosts) heldConfig else incomingConfig
     val transcriptScrollMemory = remember { TranscriptScrollMemory() }
     val followUpDraftMemory = remember { ChatFollowUpDraftMemory() }
-    var expandedActionId by remember { mutableStateOf<String?>(null) }
     val projectSessionVisibleLimits = remember { mutableStateMapOf<String, Int>() }
     var viewingArchivedForProjectId by remember { mutableStateOf<String?>(null) }
     val expandedProjectIds = workspaceState.expandedProjectChatIds
@@ -420,8 +396,6 @@ private fun ProjectCockpit(
         if (incomingConfig.projects.none { it.id == pending }) return@LaunchedEffect
         selectProject(pending)
         selectedTaskId = null
-        selectedWorkflowTaskId = null
-        canvas = ProjectCanvas.Chat
         pendingRemoteProjectId = null
     }
     // Safety valve: if the destination never lists that project (its actions.toml changed, or the
@@ -441,25 +415,27 @@ private fun ProjectCockpit(
             task.projectId?.let { selectProject(it) }
             selectedTaskId = task.id
             if (task.archived) viewingArchivedForProjectId = task.projectId
-            canvas = ProjectCanvas.Chat
             services.agentRuns.setChatViewing(task.id, viewing = true)
         }
         onRequestedAgentTaskConsumed()
     }
     LaunchedEffect(selectedProjectId) {
-        val projectId = selectedProjectId
-        if (projectId != null) {
-            services.projectWorkflows.ensureProject(projectId)
-            if (initialWorkflowSelectionApplied || initialWorkflowTaskId == null) {
-                selectedWorkflowTaskId = null
-            }
+        selectedProjectId?.let { projectId -> services.projectWorkflows.ensureProject(projectId) }
+    }
+    LaunchedEffect(selectedProjectId, initialCanvasLabel) {
+        val projectId = selectedProjectId ?: return@LaunchedEffect
+        if (initialCanvasApplied || initialCanvasLabel == null) return@LaunchedEffect
+        val requested = ProjectCanvas.entries.firstOrNull { it.label.equals(initialCanvasLabel, ignoreCase = true) }
+        if (requested != null && requested != ProjectCanvas.Chat) {
+            onOpenProjectCanvas(projectId, requested, null)
         }
+        initialCanvasApplied = true
     }
     LaunchedEffect(selectedProjectId, loadedProjectWorkflow?.tasks, initialWorkflowTaskId) {
         val initialTaskId = initialWorkflowTaskId ?: return@LaunchedEffect
+        val projectId = selectedProjectId ?: return@LaunchedEffect
         if (!initialWorkflowSelectionApplied && loadedProjectWorkflow?.tasks?.any { it.id == initialTaskId } == true) {
-            selectedWorkflowTaskId = initialTaskId
-            canvas = ProjectCanvas.Tasks
+            onOpenProjectCanvas(projectId, ProjectCanvas.Tasks, initialTaskId)
             initialWorkflowSelectionApplied = true
         }
     }
@@ -635,10 +611,8 @@ private fun ProjectCockpit(
     // Open chats stay read — including while a live run is on screen.
     // Only while Projects is the active destination: RetainedDestination keeps this
     // screen composed off-page, and clearing unread there would hide the badge.
-    DisposableEffect(active, selectedProjectTask?.id, canvas) {
-        val taskId = selectedProjectTask?.id?.takeIf {
-            active && (canvas == ProjectCanvas.Chat || canvas == ProjectCanvas.Timeline)
-        }
+    DisposableEffect(active, selectedProjectTask?.id) {
+        val taskId = selectedProjectTask?.id?.takeIf { active }
         if (taskId != null) {
             services.agentRuns.setChatViewing(taskId, viewing = true)
             onViewedTaskChange(taskId)
@@ -650,39 +624,9 @@ private fun ProjectCockpit(
             }
         }
     }
-    val viewingChatId = selectedProjectTask?.id?.takeIf {
-        active && (canvas == ProjectCanvas.Chat || canvas == ProjectCanvas.Timeline)
-    }
+    val viewingChatId = selectedProjectTask?.id?.takeIf { active }
     SideEffect {
         if (viewingChatId != null) onViewedTaskChange(viewingChatId)
-    }
-    LaunchedEffect(loadedProjectWorkflow?.tasks, selectedWorkflowTaskId) {
-        if (selectedWorkflowTaskId != null && loadedProjectWorkflow != null && loadedProjectWorkflow.tasks.none { it.id == selectedWorkflowTaskId }) {
-            selectedWorkflowTaskId = null
-        }
-    }
-    // Selecting a workflow task clears stage-completion unread the same way opening a
-    // chat clears chat unread. Spec plan viewing also calls markRead; this covers Build /
-    // Review / Verification and any leftover Spec attempts.
-    val selectedWorkflowUnreadRunIds = remember(
-        active,
-        canvas,
-        selectedWorkflowTaskId,
-        loadedProjectWorkflow?.tasks,
-        projectTasks,
-    ) {
-        if (!active || canvas != ProjectCanvas.Tasks) return@remember emptyList()
-        val workflowTaskId = selectedWorkflowTaskId ?: return@remember emptyList()
-        val workflowTask = loadedProjectWorkflow?.tasks?.firstOrNull { it.id == workflowTaskId }
-            ?: return@remember emptyList()
-        workflowTask.attempts.mapNotNull { attempt ->
-            projectTasks.firstOrNull { it.id == attempt.runId && it.unread }?.id
-        }
-    }
-    LaunchedEffect(selectedWorkflowUnreadRunIds) {
-        selectedWorkflowUnreadRunIds.forEach { runId ->
-            services.agentRuns.markRead(runId)
-        }
     }
 
     BoxWithConstraints(
@@ -770,15 +714,12 @@ private fun ProjectCockpit(
                                     } else {
                                         updateExpandedProjectIds { it + item.id }
                                         selectProject(item.id)
-                                        selectedWorkflowTaskId = null
-                                        canvas = ProjectCanvas.Chat
                                     }
                                 },
                                 onOpenSession = { task ->
                                     updateExpandedProjectIds { it + item.id }
                                     selectProject(item.id)
                                     selectedTaskId = task.id
-                                    canvas = ProjectCanvas.Chat
                                     services.agentRuns.setChatViewing(task.id, viewing = true)
                                 },
                                 onMarkSessionUnread = { task -> services.agentRuns.markUnread(task.id) },
@@ -801,8 +742,6 @@ private fun ProjectCockpit(
                                     viewingArchivedForProjectId = null
                                     selectProject(item.id)
                                     selectedTaskId = null
-                                    selectedWorkflowTaskId = null
-                                    canvas = ProjectCanvas.Chat
                                 },
                                 onEditProject = { editingProject = EditingProject(item) },
                             )
@@ -856,23 +795,13 @@ private fun ProjectCockpit(
                 } else {
                     WorkspaceCanvas(Modifier.widthIn(min = chatMinWidth).weight(1f).fillMaxHeight()) {
                         Box(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                // Reserve the top strip for the floating navigator pill.
-                                .padding(top = ProjectNavigatorTopStrip)
-                                .testTag(
-                                    when (canvas) {
-                                        ProjectCanvas.Chat -> "project-chat-pane"
-                                        ProjectCanvas.Timeline -> "project-timeline-pane-host"
-                                        else -> "project-task-dock"
-                                    },
-                                ),
-                        ) {
-                            // Keep visited project tabs mounted so composer/follow-up drafts
-                            // (and other local pane state) survive Chat ↔ Tasks ↔ … switches.
-                            val chatActive = canvas == ProjectCanvas.Chat
-                            RetainedDestination(active = chatActive) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    // Reserve the top strip for the floating navigator pill.
+                                    .padding(top = ProjectNavigatorTopStrip)
+                                    .testTag("project-chat-pane"),
+                            ) {
                                 val selected = agentTasks.firstOrNull { it.id == selectedTaskId && it.projectId == current.id }
                                 Box(Modifier.fillMaxSize()) {
                                     // Keep the composer mounted so draft text/images survive opening a transcript.
@@ -884,7 +813,7 @@ private fun ProjectCockpit(
                                             onSubmit = { draft -> scope.launch { selectedTaskId = services.agentRuns.createAndStart(draft).id } },
                                             modifier = Modifier.fillMaxSize(),
                                             workspaceState = workspaceState,
-                                            dictationActive = active && chatActive && selected == null,
+                                            dictationActive = active && selected == null,
                                         )
                                     }
                                     if (selected != null) {
@@ -897,203 +826,29 @@ private fun ProjectCockpit(
                                             followUpDraftMemory = followUpDraftMemory,
                                             workspaceState = workspaceState,
                                             modifier = Modifier.fillMaxSize(),
-                                            dictationActive = active && chatActive,
+                                            dictationActive = active,
                                             onOpenKanbanCard = {
-                                                canvas = ProjectCanvas.Kanban
+                                                onOpenProjectCanvas(current.id, ProjectCanvas.Kanban, null)
                                             },
                                         )
                                     }
                                 }
                             }
-                            RetainedDestination(active = canvas == ProjectCanvas.Timeline) {
-                                val selected = agentTasks.firstOrNull { it.id == selectedTaskId && it.projectId == current.id }
-                                ChatTimelinePane(
-                                    services = services,
-                                    task = selected,
-                                    workspaceState = workspaceState,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            RetainedDestination(active = canvas == ProjectCanvas.Tasks) {
-                                val workflow = effectiveProjectWorkflow ?: ProjectWorkflowState(current.id)
-                                Row(
-                                    Modifier.fillMaxSize(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    ProjectWorkflowList(
-                                        workflow = workflow,
-                                        selectedTaskId = selectedWorkflowTaskId,
-                                        unreadWorkflowTaskIds = unreadWorkflowTaskIds,
-                                        collapsedTaskIds = workspaceState.collapsedWorkflowTaskIds,
-                                        onCollapsedTaskIdsChange = { ids ->
-                                            onUpdateWorkspace { it.copy(collapsedWorkflowTaskIds = ids) }
-                                        },
-                                        onSelectTask = { selectedWorkflowTaskId = it },
-                                        onNewSpec = {
-                                            ensureWorkflowProjectLoaded()
-                                            editingSpec = null
-                                            specEditorSeed = null
-                                            specEditorOpen = true
-                                        },
-                                        onNewBuild = {
-                                            ensureWorkflowProjectLoaded()
-                                            buildEditor = BuildEditorSeed()
-                                        },
-                                        onProfiles = {
-                                            ensureWorkflowProjectLoaded()
-                                            profilesOpen = true
-                                        },
-                                        modifier = Modifier.width(360.dp).fillMaxHeight(),
-                                    )
-                                    PaneDivider(onDrag = {})
-                                    ProjectWorkflowDetail(
-                                        services = services,
-                                        workflow = workflow,
-                                        task = workflow.tasks.firstOrNull { it.id == selectedWorkflowTaskId },
-                                        agentTasks = projectTasks,
-                                        onNewBuildFromPlan = { buildEditor = BuildEditorSeed(plan = it) },
-                                        onOpenRun = { runId ->
-                                            selectedTaskId = runId
-                                            canvas = ProjectCanvas.Chat
-                                            services.agentRuns.setChatViewing(runId, viewing = true)
-                                        },
-                                        onOpenArtifact = { artifactId ->
-                                            selectedArtifactId = artifactId
-                                            canvas = ProjectCanvas.Artifacts
-                                        },
-                                        onEdit = { task ->
-                                            ensureWorkflowProjectLoaded()
-                                            if (task.kind == ProjectTaskKind.Spec) {
-                                                editingSpec = task
-                                                specEditorSeed = null
-                                                specEditorOpen = true
-                                            } else {
-                                                buildEditor = BuildEditorSeed(buildTaskId = task.linkedBuildTaskId ?: task.id)
-                                            }
-                                        },
-                                        onDelete = { task ->
-                                            val hasChildren = task.kind == ProjectTaskKind.Spec && workflow.tasks.any { it.linkedSpecTaskId == task.id }
-                                            pendingConfirmation = PendingConfirmation(
-                                                title = "Delete ${task.kind.label}?",
-                                                message = if (hasChildren) "This Spec has Build/Review/Verification children. Delete the entire workflow?" else "Deletes this Build workflow and its linked Review/Verification records. Run history and worktrees remain unless removed separately.",
-                                                confirmLabel = "Delete",
-                                            ) { scope.launch { services.projectWorkflows.deleteTask(task.id, cascade = hasChildren); selectedWorkflowTaskId = null } }
-                                        },
-                                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                                    )
-                                }
-                            }
-                            RetainedDestination(active = canvas == ProjectCanvas.Artifacts) {
-                                ProjectArtifactsScreen(
-                                    services = services,
-                                    projectId = current.id,
-                                    projects = config.projects,
-                                    initialSelectedId = selectedArtifactId,
-                                    onOpenChat = { taskId ->
-                                        selectedTaskId = taskId
-                                        canvas = ProjectCanvas.Chat
-                                        services.agentRuns.setChatViewing(taskId, viewing = true)
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            RetainedDestination(active = canvas == ProjectCanvas.Automations) {
-                                AutomationsScreen(
-                                    services = services,
-                                    project = current,
-                                    onOpenChat = { chatTaskId ->
-                                        selectedTaskId = chatTaskId
-                                        canvas = ProjectCanvas.Chat
-                                        services.agentRuns.setChatViewing(chatTaskId, viewing = true)
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            RetainedDestination(active = canvas == ProjectCanvas.Kanban) {
-                                KanbanBoardScreen(
-                                    services = services,
-                                    project = current,
-                                    onCreateSpec = { card ->
-                                        ensureWorkflowProjectLoaded()
-                                        editingSpec = null
-                                        specEditorSeed = SpecEditorSeed(
-                                            title = card.title,
-                                            brief = card.description.ifBlank { card.title },
-                                        )
-                                        specEditorOpen = true
-                                        canvas = ProjectCanvas.Tasks
-                                    },
-                                    onOpenChat = { chatTaskId ->
-                                        selectedTaskId = chatTaskId
-                                        canvas = ProjectCanvas.Chat
-                                        services.agentRuns.setChatViewing(chatTaskId, viewing = true)
-                                    },
-                                )
-                            }
-                            RetainedDestination(active = canvas == ProjectCanvas.Runbook) {
-                                ProjectRunbook(
-                                    project = current,
-                                    expandedActionId = expandedActionId,
-                                    onExpandedActionChange = { expandedActionId = it },
-                                    onEditAction = { editingAction = EditingAction(current.id, it) },
-                                    onNewAction = { editingAction = EditingAction(current.id, null) },
-                                    onRunAction = { action ->
-                                        onUpdateWorkspace {
-                                            it.copy(
-                                                lastActionProjectId = current.id,
-                                                lastActionId = action.id,
-                                                lastActionIdsByProject = it.lastActionIdsByProject + (current.id to action.id),
-                                            )
-                                        }
-                                        val runId = services.actionRuns.run(current, action)
-                                        onNotifyTerminalRun(runId)
-                                    },
-                                )
-                            }
-                            RetainedDestination(active = canvas == ProjectCanvas.Scratchpad) {
-                                ProjectScratchpadEditor(
-                                    services = services,
-                                    projectId = current.id,
-                                    persistedText = effectiveProjectWorkflow?.scratchpad.orEmpty(),
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            RetainedDestination(active = canvas == ProjectCanvas.Worktrees) {
-                                ProjectWorktrees(
-                                    services = services,
-                                    project = current,
-                                    onOpenTask = { taskId ->
-                                        selectedTaskId = taskId
-                                        canvas = ProjectCanvas.Chat
-                                        services.agentRuns.setChatViewing(taskId, viewing = true)
-                                    },
-                                    onOpenTerminalIn = { dir ->
-                                        onNotifyTerminalRun(services.actionRuns.openShell(current, dir))
-                                    },
-                                    onRunActionIn = { action, dir ->
-                                        onNotifyTerminalRun(services.actionRuns.run(current, action, dir))
-                                    },
-                                    onConfirm = { pendingConfirmation = it },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-                        ProjectChatToolbar(
-                            project = current,
-                            canvas = canvas,
-                            tasksNeedAttention = projectTasks.any { task ->
-                                task.workflowTaskId != null && task.status == AgentStatus.Blocked
-                            },
-                            tasksWorking = current.id in activeWorkflowProjectIds,
-                            tasksUnread = current.id in unreadWorkflowProjectIds,
-                            onCanvasChange = {
-                                canvas = it
-                                if (it != ProjectCanvas.Tasks) selectedWorkflowTaskId = null
-                            },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 8.dp, end = 12.dp),
-                        )
+                            ProjectChatToolbar(
+                                project = current,
+                                canvas = activeCanvas,
+                                tasksNeedAttention = projectTasks.any { task ->
+                                    task.workflowTaskId != null && task.status == AgentStatus.Blocked
+                                },
+                                tasksWorking = current.id in activeWorkflowProjectIds,
+                                tasksUnread = current.id in unreadWorkflowProjectIds,
+                                onCanvasChange = { destination ->
+                                    onOpenProjectCanvas(current.id, destination, null)
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 8.dp),
+                            )
                         }
                     }
                 }
@@ -1157,8 +912,6 @@ private fun ProjectCockpit(
                 item.id.startsWith("project:") -> {
                     val projectId = item.id.removePrefix("project:")
                     selectProject(projectId)
-                    selectedWorkflowTaskId = null
-                    canvas = ProjectCanvas.Chat
                 }
                 item.id.startsWith("chat:") -> {
                     val chatId = item.id.removePrefix("chat:")
@@ -1166,8 +919,6 @@ private fun ProjectCockpit(
                     val projectId = task.projectId ?: return@CommandPalette
                     selectProject(projectId)
                     selectedTaskId = chatId
-                    selectedWorkflowTaskId = null
-                    canvas = ProjectCanvas.Chat
                 }
             }
         },
@@ -1272,38 +1023,6 @@ private fun ProjectCockpit(
             }
         }
     }
-    editingAction?.let { edit -> ActionDialog(config.projects, edit.projectId, edit.action, { editingAction = null }) { projectId, action -> editingAction = null; onConfigChange(config.copy(projects = config.projects.map { project -> if (project.id == projectId) project.copy(actions = project.actions.filterNot { it.id == action.id } + action) else project })) } }
-    if (specEditorOpen && project != null && effectiveProjectWorkflow != null) {
-        SpecTaskDialog(
-            services = services,
-            project = project,
-            workflow = effectiveProjectWorkflow,
-            existing = editingSpec,
-            cliStatuses = agentCliStatuses,
-            prefilledTitle = specEditorSeed?.title.orEmpty(),
-            prefilledBrief = specEditorSeed?.brief.orEmpty(),
-            onDismiss = {
-                specEditorOpen = false
-                specEditorSeed = null
-            },
-            onSaved = { id ->
-                specEditorOpen = false
-                specEditorSeed = null
-                selectedWorkflowTaskId = id
-            },
-        )
-    }
-    buildEditor?.let { seed ->
-        if (project != null && effectiveProjectWorkflow != null) {
-            BuildPairDialog(services, project, effectiveProjectWorkflow, seed, agentCliStatuses, onDismiss = { buildEditor = null }) { id ->
-                buildEditor = null
-                selectedWorkflowTaskId = id
-            }
-        }
-    }
-    if (profilesOpen && effectiveProjectWorkflow != null) {
-        ProjectProfilesDialog(services, effectiveProjectWorkflow, agentCliStatuses) { profilesOpen = false }
-    }
     pendingConfirmation?.let { confirmation ->
         ConfirmationDialog(
             confirmation = confirmation,
@@ -1340,6 +1059,8 @@ fun ActionsScreen(
     workspaceState: WorkspaceState = WorkspaceState(),
     onUpdateWorkspace: ((WorkspaceState) -> WorkspaceState) -> Unit = {},
     onViewedTaskChange: (String?) -> Unit = {},
+    activeProjectCanvas: (String) -> ProjectCanvas? = { null },
+    onOpenProjectCanvas: (String, ProjectCanvas, String?) -> Unit = { _, _, _ -> },
 ) {
     if (showIntroduction) {
         ProjectsIntroduction(onComplete = onIntroductionComplete)
@@ -1362,6 +1083,8 @@ fun ActionsScreen(
             workspaceState = workspaceState,
             onUpdateWorkspace = onUpdateWorkspace,
             onViewedTaskChange = onViewedTaskChange,
+            activeProjectCanvas = activeProjectCanvas,
+            onOpenProjectCanvas = onOpenProjectCanvas,
         )
     }
 }
@@ -2015,9 +1738,9 @@ private fun SessionRowEndOverlay(
 }
 
 /**
- * Floating project navigator. Collapsed, it is a compact pill in the top-right strip; when
- * opened it becomes a small card of project destinations like a workspace details popover.
- * Selecting a destination navigates and collapses the card so chat content stays unobstructed.
+ * Floating project navigator. Starts expanded as a rounded card of icon-led destinations pinned
+ * near the top-right; minimizing collapses it to a small pill hugging the right edge. Selecting a
+ * destination opens it as a tab in the shell's right dock while the chat stays mounted and visible.
  */
 @Composable
 private fun ProjectChatToolbar(
@@ -2034,22 +1757,33 @@ private fun ProjectChatToolbar(
     LaunchedEffect(project.contextDir) {
         githubUrl = detectGithubRepositoryUrl(project.contextDir)
     }
-    // Starts collapsed; only explicit header/pill clicks change the state.
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(project.id) { mutableStateOf(true) }
     val surface = AndyColors.SurfacePopover
-    val shape = RoundedCornerShape(AndyRadius.Sheet)
+    val cardShape = RoundedCornerShape(20.dp)
+    val pillShape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
     val hasTaskBadge = tasksNeedAttention || tasksWorking || tasksUnread
+    val viewCanvases = listOf(ProjectCanvas.Chat, ProjectCanvas.Timeline, ProjectCanvas.Tasks)
+    val projectCanvases = ProjectCanvas.entries.filterNot { it in viewCanvases }
 
-    Box(modifier) {
-        if (!expanded) {
+    fun select(destination: ProjectCanvas) {
+        onCanvasChange(destination)
+        expanded = false
+    }
+
+    Box(modifier, contentAlignment = Alignment.TopEnd) {
+        AnimatedVisibility(
+            visible = !expanded,
+            enter = fadeIn(animationSpec = tween(160, easing = FastOutSlowInEasing)),
+            exit = fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing)),
+        ) {
             Row(
                 Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(pillShape)
                     .background(surface)
-                    .border(1.dp, PaneDividerTint, RoundedCornerShape(10.dp))
+                    .border(1.dp, PaneDividerTint, pillShape)
                     .clickable(role = Role.Button) { expanded = true }
                     .semantics { contentDescription = "Open project navigation" }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(start = 11.dp, top = 7.dp, bottom = 7.dp, end = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -2070,88 +1804,159 @@ private fun ProjectChatToolbar(
                         tasksUnread = tasksUnread,
                     )
                 }
-                LucideIcon(Lucide.ChevronDown, TextSecondary, Modifier.size(12.dp))
+                LucideIcon(Lucide.ChevronLeft, TextSecondary, Modifier.size(12.dp))
             }
-        } else {
-            Column(
-                Modifier
-                    .width(ProjectNavigatorWidth)
-                    .shadow(16.dp, shape, clip = false)
-                    .clip(shape)
-                    .background(surface)
-                    .border(1.dp, PaneDividerTint, shape)
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp),
-            ) {
-                Row(
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandHorizontally(
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                expandFrom = Alignment.End,
+                clip = true,
+            ) + fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing)),
+            exit = shrinkHorizontally(
+                animationSpec = tween(240, easing = FastOutSlowInEasing),
+                shrinkTowards = Alignment.End,
+                clip = true,
+            ) + fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)),
+        ) {
+            Box(Modifier.padding(end = 10.dp)) {
+                Column(
                     Modifier
-                        .fillMaxWidth()
-                        .clip(AndyShape.Interactive)
-                        .clickable(role = Role.Button) { expanded = false }
-                        .semantics { contentDescription = "Close project navigation" }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .width(ProjectNavigatorWidth)
+                        .shadow(16.dp, cardShape, clip = false)
+                        .clip(cardShape)
+                        .background(surface)
+                        .border(1.dp, PaneDividerTint, cardShape)
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
-                    LucideIcon(Lucide.Folder, TextPrimary, Modifier.size(14.dp))
-                    Text(
-                        project.name,
-                        color = TextPrimary,
-                        fontFamily = DisplayFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    LucideIcon(Lucide.ChevronUp, TextSecondary, Modifier.size(12.dp))
-                }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .height(1.dp)
-                        .background(PaneDividerTint),
-                )
-                ProjectCanvas.entries.forEach { item ->
-                    val selected = item == canvas
-                    ProjectNavEntry(
-                        label = item.label,
-                        icon = projectCanvasIcon(item),
-                        selected = selected,
-                        showTasksBadge = item == ProjectCanvas.Tasks && hasTaskBadge,
-                        tasksNeedAttention = tasksNeedAttention,
-                        tasksWorking = tasksWorking,
-                        tasksUnread = tasksUnread,
-                        onClick = {
-                            if (!selected) onCanvasChange(item)
-                        },
-                    )
-                }
-                githubUrl?.let { url ->
-                    Box(
+                    Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .height(1.dp)
-                            .background(PaneDividerTint),
-                    )
-                    ProjectNavEntry(
-                        label = "GitHub",
-                        icon = Lucide.ExternalLink,
-                        selected = false,
-                        showTasksBadge = false,
-                        tasksNeedAttention = false,
-                        tasksWorking = false,
-                        tasksUnread = false,
-                        onClick = {
-                            uriHandler.openUri(url)
-                        },
-                    )
+                            .height(32.dp)
+                            .padding(start = 6.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            project.name,
+                            color = TextSecondary,
+                            fontFamily = DisplayFont,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        ProjectNavIconButton(
+                            icon = Lucide.ChevronRight,
+                            contentDescription = "Minimize project navigation",
+                            onClick = { expanded = false },
+                        )
+                    }
+                    ProjectNavSectionLabel("Views")
+                    viewCanvases.forEach { item ->
+                        ProjectNavEntry(
+                            label = item.label,
+                            icon = projectCanvasIcon(item),
+                            selected = item == canvas,
+                            showTasksBadge = item == ProjectCanvas.Tasks && hasTaskBadge,
+                            tasksNeedAttention = tasksNeedAttention,
+                            tasksWorking = tasksWorking,
+                            tasksUnread = tasksUnread,
+                            onClick = { select(item) },
+                        )
+                    }
+                    ProjectNavDivider()
+                    ProjectNavSectionLabel("Project")
+                    projectCanvases.forEach { item ->
+                        ProjectNavEntry(
+                            label = item.label,
+                            icon = projectCanvasIcon(item),
+                            selected = item == canvas,
+                            showTasksBadge = item == ProjectCanvas.Tasks && hasTaskBadge,
+                            tasksNeedAttention = tasksNeedAttention,
+                            tasksWorking = tasksWorking,
+                            tasksUnread = tasksUnread,
+                            onClick = { select(item) },
+                        )
+                    }
+                    githubUrl?.let { url ->
+                        ProjectNavDivider()
+                        ProjectNavEntry(
+                            label = "GitHub",
+                            icon = Lucide.ExternalLink,
+                            selected = false,
+                            showTasksBadge = false,
+                            tasksNeedAttention = false,
+                            tasksWorking = false,
+                            tasksUnread = false,
+                            onClick = {
+                                uriHandler.openUri(url)
+                                expanded = false
+                            },
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProjectNavSectionLabel(text: String) {
+    Text(
+        text,
+        color = TextSecondary,
+        fontFamily = DisplayFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        modifier = Modifier.padding(start = 8.dp, top = 7.dp, bottom = 3.dp),
+    )
+}
+
+@Composable
+private fun ProjectNavDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+            .height(1.dp)
+            .background(PaneDividerTint),
+    )
+}
+
+@Composable
+private fun ProjectNavIconButton(
+    icon: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .size(26.dp)
+            .clip(AndyShape.Interactive)
+            .background(
+                if (hovered) AndyColors.SurfaceHover else Color.Transparent,
+                AndyShape.Interactive,
+            )
+            .hoverable(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics {
+                this.contentDescription = contentDescription
+                role = Role.Button
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        LucideIcon(icon, if (hovered) TextPrimary else TextSecondary, Modifier.size(14.dp))
     }
 }
 
@@ -2168,18 +1973,19 @@ private fun ProjectNavEntry(
 ) {
     val interaction = remember(label) { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val rowShape = RoundedCornerShape(10.dp)
     Row(
         Modifier
             .fillMaxWidth()
-            .height(30.dp)
-            .clip(AndyShape.Interactive)
+            .height(34.dp)
+            .clip(rowShape)
             .background(
                 when {
                     selected -> AndyColors.SurfaceSelected
                     hovered -> AndyColors.SurfaceHover
                     else -> Color.Transparent
                 },
-                AndyShape.Interactive,
+                rowShape,
             )
             .hoverable(interaction)
             .clickable(
@@ -2189,18 +1995,18 @@ private fun ProjectNavEntry(
             )
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         LucideIcon(
             icon,
             if (selected) TextPrimary else TextSecondary,
-            Modifier.size(14.dp),
+            Modifier.size(16.dp),
         )
         Text(
             label,
-            color = if (selected) TextPrimary else TextSecondary,
+            color = if (selected) TextPrimary else TextPrimary.copy(alpha = 0.88f),
             fontFamily = DisplayFont,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = FontWeight.Medium,
             fontSize = 13.sp,
             lineHeight = 18.sp,
             modifier = Modifier.weight(1f),
@@ -2246,17 +2052,7 @@ private fun ProjectNavTaskBadges(
     }
 }
 
-private fun projectCanvasIcon(canvas: ProjectCanvas): String = when (canvas) {
-    ProjectCanvas.Chat -> Lucide.MessageSquare
-    ProjectCanvas.Timeline -> Lucide.AlignJustify
-    ProjectCanvas.Tasks -> Lucide.Check
-    ProjectCanvas.Artifacts -> Lucide.Folder
-    ProjectCanvas.Automations -> Lucide.RefreshCw
-    ProjectCanvas.Kanban -> Lucide.LayoutGrid
-    ProjectCanvas.Runbook -> Lucide.FileText
-    ProjectCanvas.Scratchpad -> Lucide.Pencil
-    ProjectCanvas.Worktrees -> Lucide.GitBranch
-}
+private fun projectCanvasIcon(canvas: ProjectCanvas): String = canvas.icon
 
 @Composable
 private fun SessionRowDeleteButton(onClick: () -> Unit) {
@@ -2310,7 +2106,7 @@ private fun NewProjectChatButton(onClick: () -> Unit, size: androidx.compose.ui.
 }
 
 @Composable
-private fun ProjectWorktrees(
+internal fun ProjectWorktrees(
     services: AndyServices,
     project: ActionProject,
     onOpenTask: (String) -> Unit,
@@ -2632,7 +2428,7 @@ private fun WorktreeTreeRow(
 }
 
 @Composable
-private fun ProjectRunbook(
+internal fun ProjectRunbook(
     project: ActionProject,
     expandedActionId: String?,
     onExpandedActionChange: (String?) -> Unit,
@@ -2808,7 +2604,7 @@ private fun ProjectDialog(
 }
 
 @Composable
-private fun ActionDialog(projects: List<ActionProject>, initialProjectId: String, action: ProjectAction?, onDismiss: () -> Unit, onSave: (String, ProjectAction) -> Unit) {
+internal fun ActionDialog(projects: List<ActionProject>, initialProjectId: String, action: ProjectAction?, onDismiss: () -> Unit, onSave: (String, ProjectAction) -> Unit) {
     val scope = rememberCoroutineScope()
     var selectedProjectId by remember(action?.id, initialProjectId) { mutableStateOf(initialProjectId) }
     var name by remember(action?.id) { mutableStateOf(action?.name.orEmpty()) }

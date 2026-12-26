@@ -8,7 +8,7 @@ Andy Desktop on a Mac or Linux laptop. It is not a reskin of the desktop shell.
 1. **Hosts** — save Tailscale MagicDNS / `100.x` addresses, VNC port, Network Access URL, and secrets (encrypted on device).
 2. **Screen** — connect directly to the host’s VNC server (default `:5900`) with touchpad gestures + soft keyboard.
 3. **Projects** — Network Access parity: token auth, project-grouped chats, transcript, follow-ups, new ACP chat.
-4. **Settings** — about this build, and self-update from GitHub Releases (`Andy-*.apk`).
+4. **Settings** — appearance (Dark/Light workspace theme), screen sharing, voice defaults, transcript options, about this build, and self-update from GitHub Releases (`Andy-*.apk`).
 
 ## Smoke path
 
@@ -127,6 +127,8 @@ after updating so the host serves `/ws/attention`.
 
 The **Settings** tab shows the installed build (`andy.versionName`) and can check
 [GitHub Releases](https://github.com/j-roskopf/Andy/releases) for a newer `Andy-*.apk`.
+**Appearance** switches between the Andy Dark (true-black) and Light (zinc-25) palettes; the choice
+is stored on the phone and does not sync with Andy Desktop.
 
 1. Tap **Check for updates** (the app also checks once on launch).
 2. When an update is available, tap **Update** to download the APK and open Android’s installer.

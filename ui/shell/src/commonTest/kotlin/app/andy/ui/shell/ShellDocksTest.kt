@@ -1,6 +1,7 @@
 package app.andy.ui.shell
 
 import app.andy.model.ActionRunStatus
+import app.andy.ui.actions.ProjectCanvas
 import app.andy.model.RunningAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -283,6 +284,26 @@ class ShellDocksTest {
         val shown = ShellDocks().onPlacementIconClick(DockPlacement.Bottom)
         assertEquals(DockPlacement.Bottom, shown.landingFor)
         assertFalse(shown.bottom.visible)
+    }
+
+    @Test
+    fun projectCanvasTabsAreIndependentAndSelectable() {
+        val pane = DockPane()
+            .withTab(DockTab.projectCanvas("proj-1", ProjectCanvas.Tasks))
+            .withTab(DockTab.projectCanvas("proj-1", ProjectCanvas.Timeline))
+        assertEquals(2, pane.tabs.count { it.kind == DockTabKind.ProjectCanvas })
+        assertEquals("project:proj-1:timeline", pane.activeTabId)
+        val refocused = pane.withTab(DockTab.projectCanvas("proj-1", ProjectCanvas.Tasks))
+        assertEquals(2, refocused.tabs.size)
+        assertEquals("project:proj-1:tasks", refocused.activeTabId)
+    }
+
+    @Test
+    fun forDisplayHidesProjectCanvasOffstage() {
+        val pane = DockPane().withTab(DockTab.projectCanvas("proj-1", ProjectCanvas.Tasks))
+        val hidden = pane.forDisplay(showChat = false)
+        assertFalse(hidden.visible)
+        assertTrue(hidden.tabs.isEmpty())
     }
 
     @Test

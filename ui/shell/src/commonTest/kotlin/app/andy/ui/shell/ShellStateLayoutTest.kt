@@ -25,6 +25,7 @@ import app.andy.service.UnavailableActionRunService
 import app.andy.service.UnavailableDeviceService
 import app.andy.service.UnavailableIosDeviceService
 import app.andy.service.createUnavailableAndyServices
+import app.andy.ui.actions.ProjectCanvas
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlin.coroutines.EmptyCoroutineContext
@@ -47,6 +48,24 @@ class ShellStateLayoutTest {
         status = ActionRunStatus.Running,
         startedAtMillis = 1000L,
     )
+
+    @Test
+    fun openProjectCanvasOpensFocusesAndClosesViaChat() {
+        val state = ShellState(createUnavailableAndyServices(), CoroutineScope(EmptyCoroutineContext))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        assertEquals(ProjectCanvas.Tasks, state.activeProjectCanvasFor("proj-1"))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Timeline, selectionId = "task-a")
+        assertEquals(ProjectCanvas.Timeline, state.activeProjectCanvasFor("proj-1"))
+        assertEquals("project:proj-1:timeline", state.docks.right.activeTabId)
+        assertEquals("task-a", state.docks.right.activeTab?.projectSelectionId)
+        assertEquals(2, state.docks.right.tabs.size)
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        assertEquals(ProjectCanvas.Tasks, state.activeProjectCanvasFor("proj-1"))
+        assertEquals(2, state.docks.right.tabs.size)
+        state.openProjectCanvas("proj-1", ProjectCanvas.Chat)
+        assertNull(state.activeProjectCanvasFor("proj-1"))
+        assertEquals(0, state.docks.right.tabs.size)
+    }
 
     @Test
     fun loadDockLayoutClearsTerminalRunStateWhenRestoredLayoutHasNoFocusedTerminal() {

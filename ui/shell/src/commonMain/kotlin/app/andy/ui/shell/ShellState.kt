@@ -35,6 +35,7 @@ import app.andy.service.OpenAgentTaskRequest
 import app.andy.service.OpenInvestigationRequest
 import app.andy.service.TargetCapabilities
 import app.andy.transfer.DeviceTransferCoordinator
+import app.andy.ui.actions.ProjectCanvas
 import app.andy.ui.controls.ensureEmulatorOrientation
 import app.andy.ui.controls.readAndroidDisplays
 import app.andy.ui.inspector.InspectorState
@@ -393,6 +394,70 @@ internal class ShellState(
         docks = docks.copy(landingFor = null)
     }
 
+    /** Opens or focuses a project destination (Timeline, Tasks, Kanban, …) in the right dock. */
+    fun openProjectCanvas(
+        projectId: String,
+        canvas: ProjectCanvas,
+        selectionId: String? = null,
+    ) {
+        if (canvas == ProjectCanvas.Chat) {
+            closeActiveProjectCanvas(projectId)
+            return
+        }
+        val tab = DockTab.projectCanvas(projectId, canvas, selectionId)
+        docks = docks.update(DockPlacement.Right) { pane ->
+            val existing = pane.tabs.firstOrNull { it.id == tab.id }
+            if (existing != null) {
+                pane.copy(
+                    visible = true,
+                    activeTabId = existing.id,
+                    tabs = pane.tabs.map { current ->
+                        if (current.id == existing.id) {
+                            current.copy(
+                                projectSelectionId = when {
+                                    selectionId == null -> current.projectSelectionId
+                                    selectionId.isNotEmpty() -> selectionId
+                                    else -> null
+                                },
+                            )
+                        } else {
+                            current
+                        }
+                    },
+                )
+            } else {
+                pane.withTab(tab)
+            }
+        }
+    }
+
+    /** Closes this project's project-canvas tabs; chat itself stays visible on the left. */
+    fun closeActiveProjectCanvas(projectId: String) {
+        val pane = docks.right
+        val remaining = pane.tabs.filterNot {
+            it.kind == DockTabKind.ProjectCanvas && it.projectId == projectId
+        }
+        if (remaining.size == pane.tabs.size) return
+        val next = if (remaining.isEmpty()) {
+            DockPane()
+        } else {
+            pane.copy(
+                tabs = remaining,
+                activeTabId = remaining.firstOrNull { it.id == pane.activeTabId }?.id ?: remaining.last().id,
+            )
+        }
+        docks = docks.update(DockPlacement.Right) { next }
+    }
+
+    /** Active project destination shown in the right dock for [projectId], if any. */
+    fun activeProjectCanvasFor(projectId: String): ProjectCanvas? {
+        val pane = docks.right
+        if (!pane.visible) return null
+        val active = pane.activeTab ?: return null
+        if (active.kind != DockTabKind.ProjectCanvas || active.projectId != projectId) return null
+        return ProjectCanvas.fromKey(active.projectCanvasKey)
+    }
+
     fun openDockKind(placement: DockPlacement, kind: DockTabKind, newTerminal: Boolean = false) {
         when (kind) {
             DockTabKind.Live -> if (newTerminal) openNewLiveTab(placement) else openOrFocusLive(placement)
@@ -415,6 +480,7 @@ internal class ShellState(
                 if (!destination.showsSideChat) return
                 openSideChat(placement, forceNew = newTerminal)
             }
+            DockTabKind.ProjectCanvas -> Unit
         }
     }
 

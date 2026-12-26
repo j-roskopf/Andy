@@ -1,26 +1,23 @@
 package com.joetr.andy.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuAnchorType
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,14 +28,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.andy.ui.components.Button
-import app.andy.ui.components.IconButton
 import app.andy.ui.components.Lucide
 import app.andy.ui.components.LucideIcon
-import app.andy.ui.theme.AndyLayout
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
@@ -50,7 +46,6 @@ import com.joetr.andy.mobile.data.networkaccess.ProjectDto
 import com.joetr.andy.mobile.data.networkaccess.StartChatRequest
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewChatScreen(
     client: NetworkAccessClient,
@@ -126,47 +121,19 @@ fun NewChatScreen(
         modifier = modifier
             .fillMaxSize()
             .background(tokens.palette.windowBg)
-            .imePadding()
-            .padding(AndySpace.Space4),
+            .imePadding(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
-        ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(AndyLayout.ControlHeightMd),
-                contentDescription = "Back",
-            ) {
-                LucideIcon(
-                    Lucide.ArrowLeft,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = tokens.palette.textPrimary,
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "New chat",
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontFamily = DisplayFont,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.palette.textPrimary,
-                )
-                if (!hostDisplayName.isNullOrBlank()) {
-                    Text(
-                        "Host: $hostDisplayName",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.palette.textSecondary,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(AndySpace.Space3))
+        MobileTopBar(
+            title = "New chat",
+            subtitle = hostDisplayName?.takeIf { it.isNotBlank() }?.let { "Host: $it" },
+            onBack = onBack,
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AndySpace.Space4, vertical = AndySpace.Space3),
             verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
         ) {
             MobileField(
@@ -211,7 +178,7 @@ fun NewChatScreen(
                     onSelected = { model = it },
                 )
             }
-            error?.let { Text(it, color = tokens.error, style = MaterialTheme.typography.bodyMedium) }
+            error?.let { Text(it, color = tokens.error, style = MaterialTheme.typography.bodySmall) }
         }
         Button(
             onClick = {
@@ -255,7 +222,10 @@ fun NewChatScreen(
                 }
             },
             enabled = !starting,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AndySpace.Space4)
+                .padding(bottom = AndySpace.Space3),
             shape = AndyShape.Interactive,
         ) {
             Text(if (starting) "Starting…" else "Start chat")
@@ -263,7 +233,6 @@ fun NewChatScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SimpleDropdown(
     label: String,
@@ -274,41 +243,67 @@ internal fun SimpleDropdown(
     val tokens = andyTokens()
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.first == value }?.second ?: value
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
-            value = selectedLabel,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-            modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
-            shape = AndyShape.Interactive,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = tokens.accent,
-                unfocusedBorderColor = tokens.palette.borderMedium,
-                focusedLabelColor = tokens.accent,
-                focusedTextColor = tokens.palette.textPrimary,
-                unfocusedTextColor = tokens.palette.textPrimary,
-                focusedContainerColor = tokens.palette.surfaceRaised,
-                unfocusedContainerColor = tokens.palette.surfaceRaised,
-            ),
+    Column(verticalArrangement = Arrangement.spacedBy(AndySpace.Space1)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = DisplayFont,
+            color = tokens.palette.textTertiary,
         )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = AndyShape.Menu,
-            containerColor = tokens.palette.surfacePopover,
-        ) {
-            options.forEach { (id, text) ->
-                DropdownMenuItem(
-                    text = { Text(text, color = tokens.palette.textPrimary) },
-                    onClick = {
-                        onSelected(id)
-                        expanded = false
-                    },
+        Box {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(AndyShape.Interactive)
+                    .background(tokens.palette.surfaceRaised)
+                    .border(
+                        1.dp,
+                        if (expanded) tokens.accent else tokens.palette.borderMedium,
+                        AndyShape.Interactive,
+                    )
+                    .clickable { expanded = true }
+                    .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+            ) {
+                Text(
+                    selectedLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = DisplayFont,
+                    color = if (selectedLabel.isBlank()) tokens.palette.textDisabled else tokens.palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                LucideIcon(
+                    Lucide.ChevronDown,
+                    contentDescription = null,
+                    tint = tokens.palette.textTertiary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                shape = AndyShape.Menu,
+                containerColor = tokens.palette.surfacePopover,
+            ) {
+                options.forEach { (id, text) ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text,
+                                color = if (id == value) tokens.accent else tokens.palette.textPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        },
+                        onClick = {
+                            onSelected(id)
+                            expanded = false
+                        },
+                    )
+                }
             }
         }
     }

@@ -498,6 +498,10 @@ internal fun AndyShell(
                             workspaceState = state.workspaceState,
                             onUpdateWorkspace = { state.updateWorkspace(it) },
                             onViewedTaskChange = state::noteViewedAgentTaskId,
+                            activeProjectCanvas = { projectId -> state.activeProjectCanvasFor(projectId) },
+                            onOpenProjectCanvas = { projectId, canvas, selectionId ->
+                                state.openProjectCanvas(projectId, canvas, selectionId)
+                            },
                         )
                     }
                     RetainedDestination(active = agentsActive) {
@@ -797,6 +801,13 @@ internal fun AndyShell(
                             state.updateBrowserNavState(tabId, url, title, canBack, canForward, loading)
                         },
                         workspaceState = state.workspaceState,
+                        onUpdateWorkspace = { state.updateWorkspace(it) },
+                        actionsConfig = state.actionsConfig,
+                        onActionsConfigChange = state::persistActionsConfig,
+                        onOpenProjectCanvas = { projectId, canvas, selectionId ->
+                            state.openProjectCanvas(projectId, canvas, selectionId)
+                        },
+                        onNotifyTerminalRun = state::notifyTerminalRun,
                         onStartSideChat = { tabId, prompt, launch ->
                             state.startSideChat(DockPlacement.Right, tabId, prompt, launch)
                         },
@@ -874,6 +885,13 @@ internal fun AndyShell(
                             state.updateBrowserNavState(tabId, url, title, canBack, canForward, loading)
                         },
                         workspaceState = state.workspaceState,
+                        onUpdateWorkspace = { state.updateWorkspace(it) },
+                        actionsConfig = state.actionsConfig,
+                        onActionsConfigChange = state::persistActionsConfig,
+                        onOpenProjectCanvas = { projectId, canvas, selectionId ->
+                            state.openProjectCanvas(projectId, canvas, selectionId)
+                        },
+                        onNotifyTerminalRun = state::notifyTerminalRun,
                         onStartSideChat = { tabId, prompt, launch ->
                             state.startSideChat(DockPlacement.Bottom, tabId, prompt, launch)
                         },

@@ -127,8 +127,15 @@ fun ChatMessageBubble(
             Column(
                 Modifier
                     .then(testTag?.let { Modifier.testTag(it) } ?: Modifier)
-                    .clip(shape)
-                    .background(background, shape)
+                    // Ghost bubbles have no container chrome; clipping them to the rounded
+                    // bubble shape would crop the first/last glyph at the rounded corners.
+                    .then(
+                        if (ghost) {
+                            Modifier
+                        } else {
+                            Modifier.clip(shape).background(background, shape)
+                        },
+                    )
                     .padding(verticalPadding),
                 verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
                 content = content,

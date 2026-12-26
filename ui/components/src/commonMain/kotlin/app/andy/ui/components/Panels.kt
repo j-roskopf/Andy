@@ -191,8 +191,7 @@ fun Toolbar(
             onClick = onPrimary,
             enabled = primaryEnabled,
             colors = colors,
-            shape = RoundedCornerShape(AndyRadius.Row),
-            contentPadding = PaddingValues(horizontal = AndySpace.Space4, vertical = AndySpace.Space2),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
         ) { Text(primaryLabel, fontFamily = DisplayFont, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
     }
 }
