@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class SavedDockTabKind { Live, Terminal, Logs, Browser, Chat }
+enum class SavedDockTabKind { Live, Terminal, Logs, Browser, Chat, ProjectCanvas }
 
 @Serializable
 enum class SavedSplitAxis { Row, Column }
@@ -63,6 +63,12 @@ data class SavedDockTab(
     val agentTaskId: String? = null,
     /** Chat only — the parent chat the side chat was opened against. */
     val parentChatTaskId: String? = null,
+    /** Project canvas only — the project owning the view. */
+    val projectId: String? = null,
+    /** Project canvas only — [app.andy.ui.actions.ProjectCanvas.key]. */
+    val projectCanvasKey: String? = null,
+    /** Project canvas only — selected workflow task/artifact carried into the tab, if any. */
+    val projectSelectionId: String? = null,
     val terminalTree: SavedTerminalNode? = null,
     val liveTree: SavedLiveNode? = null,
     /** DFS index into the tree's flattened leaves; clamped on load. */

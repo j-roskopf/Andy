@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.joetr.andy.mobile.AndyMobileApp
+import com.joetr.andy.mobile.data.MobileThemeMode
 import com.joetr.andy.mobile.mobileGraph
 import java.util.Locale
 
@@ -45,10 +46,16 @@ class MainActivity : ComponentActivity() {
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Dark system bars — the app is pitch-black; Light.NoActionBar left a white status strip.
+        // Transparent bars with icon contrast matching the persisted Andy theme.
+        val lightTheme = application.mobileGraph.hostRepository.themeMode.value == MobileThemeMode.Light
+        val barStyle = if (lightTheme) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        }
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle,
         )
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)

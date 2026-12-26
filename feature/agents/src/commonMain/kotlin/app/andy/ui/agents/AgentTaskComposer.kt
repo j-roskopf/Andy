@@ -201,7 +201,10 @@ fun AgentTaskComposerPane(
             NewChatBackground(uri = backgroundUri, modifier = Modifier.fillMaxSize())
         }
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

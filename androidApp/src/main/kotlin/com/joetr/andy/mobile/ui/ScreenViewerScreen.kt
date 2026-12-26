@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -37,22 +38,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -93,6 +86,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -107,9 +101,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.andy.ui.components.AndyHorizontalDivider
 import app.andy.ui.components.Button
 import app.andy.ui.components.EmptyState
+import app.andy.ui.components.FilterPill
 import app.andy.ui.components.Lucide
 import app.andy.ui.components.LucideIcon
 import app.andy.ui.components.OutlinedButton
+import app.andy.ui.components.Spinner
+import app.andy.ui.components.SpinnerSize
+import app.andy.ui.components.TextButton
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
@@ -738,9 +736,9 @@ fun ScreenViewerScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(tokens.palette.sidebarBg.copy(alpha = 0.94f))
+                            .background(tokens.palette.windowBg.copy(alpha = 0.96f))
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space1),
+                            .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
                         horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1090,11 +1088,14 @@ fun ScreenViewerScreen(
                         verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
                         modifier = Modifier
                             .clip(AndyShape.Sheet)
-                            .background(tokens.palette.sidebarBg.copy(alpha = 0.90f))
+                            .background(tokens.palette.surfacePopover)
                             .border(1.dp, tokens.palette.borderMedium, AndyShape.Sheet)
                             .padding(AndySpace.Space5),
                     ) {
-                        CircularProgressIndicator(color = tokens.accent)
+                        Spinner(
+                            spinnerSize = SpinnerSize.Xl,
+                            contentDescription = statusText,
+                        )
                         Text(statusText, color = tokens.palette.textPrimary, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -1105,16 +1106,16 @@ fun ScreenViewerScreen(
                         modifier = Modifier
                             .padding(AndySpace.Space5)
                             .clip(AndyShape.Sheet)
-                            .background(tokens.palette.sidebarBg.copy(alpha = 0.95f))
+                            .background(tokens.palette.surfacePopover)
                             .border(1.dp, tokens.palette.borderMedium, AndyShape.Sheet)
-                            .padding(AndySpace.Space5),
+                            .padding(AndySpace.Space4),
                     ) {
                         Text(
                             "${current.consoleUser} is using this Mac",
                             color = tokens.palette.textPrimary,
                             fontFamily = DisplayFont,
                             fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
                             "Start an independent virtual session for your account without interrupting them.",
@@ -1133,12 +1134,15 @@ fun ScreenViewerScreen(
                         modifier = Modifier
                             .padding(AndySpace.Space5)
                             .clip(AndyShape.Sheet)
-                            .background(tokens.palette.sidebarBg.copy(alpha = 0.95f))
+                            .background(tokens.palette.surfacePopover)
                             .border(1.dp, tokens.palette.borderMedium, AndyShape.Sheet)
-                            .padding(AndySpace.Space5),
+                            .padding(AndySpace.Space4),
                     ) {
                         if (reconnecting) {
-                            CircularProgressIndicator(color = tokens.accent, modifier = Modifier.size(28.dp))
+                            Spinner(
+                                spinnerSize = SpinnerSize.Xl,
+                                contentDescription = "Reconnecting",
+                            )
                             Text(
                                 "Connection lost · Reconnecting…",
                                 color = tokens.palette.textPrimary,
@@ -1165,11 +1169,15 @@ fun ScreenViewerScreen(
                                 .align(Alignment.TopCenter)
                                 .windowInsetsPadding(WindowInsets.statusBars)
                                 .padding(top = AndySpace.Space3)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(tokens.palette.sidebarBg.copy(alpha = 0.88f))
+                                .clip(AndyShape.Sheet)
+                                .background(tokens.palette.surfacePopover)
+                                .border(1.dp, tokens.palette.borderMedium, AndyShape.Sheet)
                                 .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
                         ) {
-                            CircularProgressIndicator(color = tokens.accent, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spinner(
+                                spinnerSize = SpinnerSize.Md,
+                                contentDescription = if (pause == PicturePause.RESIZE) "Resizing" else "Restarting",
+                            )
                             Text(
                                 if (pause == PicturePause.RESIZE) "Resizing virtual display…" else "Restarting stream…",
                                 color = tokens.palette.textPrimary,
@@ -1188,7 +1196,7 @@ fun ScreenViewerScreen(
                                 .align(Alignment.TopCenter)
                                 .padding(AndySpace.Space2)
                                 .clip(AndyShape.Interactive)
-                                .background(tokens.palette.sidebarBg.copy(alpha = 0.92f))
+                                .background(tokens.palette.surfacePopover)
                                 .border(1.dp, tokens.accent.copy(alpha = 0.4f), AndyShape.Interactive)
                                 .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
                         ) {
@@ -1221,7 +1229,10 @@ fun ScreenViewerScreen(
                 ScreenSessionState.Idle -> if (!localNetworkGranted) {
                     LocalNetworkAccessCard(onAllow = localNetwork.request)
                 } else {
-                    CircularProgressIndicator(color = tokens.accent)
+                    Spinner(
+                        spinnerSize = SpinnerSize.Xl,
+                        contentDescription = "Connecting",
+                    )
                 }
             }
 
@@ -1233,7 +1244,8 @@ fun ScreenViewerScreen(
                         .windowInsetsPadding(WindowInsets.statusBars)
                         .padding(AndySpace.Space3)
                         .clip(AndyShape.Interactive)
-                        .background(tokens.palette.sidebarBg.copy(alpha = 0.85f))
+                        .background(tokens.palette.surfacePopover)
+                        .border(1.dp, tokens.palette.borderMedium, AndyShape.Interactive)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1302,7 +1314,7 @@ fun ScreenViewerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.palette.sidebarBg)
+                    .background(tokens.palette.windowBg)
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             ) {
                 ModifierAndExtraKeyRow(
@@ -1335,7 +1347,8 @@ fun ScreenViewerScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(AndyShape.Interactive)
-                                .background(tokens.palette.surfaceRaised)
+                                .background(tokens.palette.surfacePopover)
+                                .border(1.dp, tokens.palette.borderMedium, AndyShape.Interactive)
                                 .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2)
                                 .focusRequester(bufferFocusRequester),
                             textStyle = TextStyle(color = tokens.palette.textPrimary, fontSize = 16.sp),
@@ -1354,19 +1367,18 @@ fun ScreenViewerScreen(
                                 inner()
                             },
                         )
-                        FilledTonalButton(
+                        Button(
                             onClick = ::sendBufferedText,
                             enabled = bufferText.isNotEmpty(),
                             shape = AndyShape.Interactive,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = tokens.accent,
-                                contentColor = Color.White,
-                                disabledContainerColor = tokens.palette.surfaceRaised,
-                                disabledContentColor = tokens.palette.textDisabled,
-                            ),
-                            contentPadding = PaddingValues(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
+                            contentPadding = PaddingValues(horizontal = AndySpace.Space3, vertical = 0.dp),
                         ) {
-                            LucideIcon(Lucide.Send, contentDescription = "Send", modifier = Modifier.size(16.dp), tint = LocalContentColor.current)
+                            LucideIcon(
+                                Lucide.Send,
+                                contentDescription = "Send",
+                                modifier = Modifier.size(14.dp),
+                                tint = tokens.onAccent,
+                            )
                             Spacer(Modifier.width(4.dp))
                             Text("Send")
                         }
@@ -1380,7 +1392,7 @@ fun ScreenViewerScreen(
     if (showShortcutsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showShortcutsSheet = false },
-            containerColor = tokens.palette.sidebarBg,
+            containerColor = tokens.palette.surfacePopover,
         ) {
             Column(
                 modifier = Modifier
@@ -1394,7 +1406,7 @@ fun ScreenViewerScreen(
                 ) {
                     Text(
                         "Mac Shortcuts",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         fontFamily = DisplayFont,
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.palette.textPrimary,
@@ -1414,7 +1426,7 @@ fun ScreenViewerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.navigationBars),
-                    verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+                    verticalArrangement = Arrangement.spacedBy(AndySpace.Space1),
                     contentPadding = PaddingValues(bottom = AndySpace.Space6),
                 ) {
                     items(shortcuts.shortcuts, key = { it.first.name }) { (action, combo) ->
@@ -1422,12 +1434,13 @@ fun ScreenViewerScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(AndyShape.Interactive)
-                                .background(tokens.palette.surfaceRaised)
+                                .background(tokens.palette.surfacePopover)
+                                .border(1.dp, tokens.palette.borderMedium, AndyShape.Interactive)
                                 .clickable {
                                     activeSession?.let { combo.send(it) }
                                     showShortcutsSheet = false
                                 }
-                                .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space3),
+                                .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -1440,7 +1453,7 @@ fun ScreenViewerScreen(
                                 combo.text,
                                 color = tokens.accent,
                                 fontFamily = MonoFont,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
                             )
                         }
                     }
@@ -1473,11 +1486,12 @@ private fun ViewerHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(tokens.palette.sidebarBg.copy(alpha = 0.94f)),
+            .background(tokens.palette.windowBg.copy(alpha = 0.96f)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 52.dp)
                 .padding(horizontal = AndySpace.Space2, vertical = AndySpace.Space1),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1487,7 +1501,9 @@ private fun ViewerHeader(
                     color = tokens.palette.textPrimary,
                     fontFamily = DisplayFont,
                     fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     when (state) {
@@ -1517,57 +1533,58 @@ private fun ViewerHeader(
                         ScreenSessionState.Idle -> "Idle"
                     },
                     color = tokens.palette.textTertiary,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (isHighPerformance) {
-                IconButton(onClick = onTogglePointerMode, modifier = Modifier.height(48.dp)) {
+                IconButton(onClick = onTogglePointerMode, modifier = Modifier.size(40.dp)) {
                     LucideIcon(
                         if (pointerMode == ScreenPointerMode.Trackpad) Lucide.SquareDashedMousePointer else Lucide.Target,
                         contentDescription = if (pointerMode == ScreenPointerMode.Trackpad) "Trackpad mode" else "Direct mode",
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(18.dp),
                         tint = if (pointerMode == ScreenPointerMode.Trackpad) tokens.accent else tokens.palette.textPrimary,
                     )
                 }
-                IconButton(onClick = onToggleSound, modifier = Modifier.height(48.dp)) {
+                IconButton(onClick = onToggleSound, modifier = Modifier.size(40.dp)) {
                     LucideIcon(
                         if (soundEnabled) Lucide.Volume2 else Lucide.Volume1,
                         contentDescription = if (soundEnabled) "Mute Mac audio" else "Unmute Mac audio",
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(18.dp),
                         tint = if (soundEnabled) tokens.accent else tokens.palette.textTertiary,
                     )
                 }
             }
-            IconButton(onClick = onOpenShortcuts, modifier = Modifier.height(48.dp)) {
+            IconButton(onClick = onOpenShortcuts, modifier = Modifier.size(40.dp)) {
                 LucideIcon(
                     Lucide.Sparkles,
                     contentDescription = "Mac shortcuts",
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = tokens.palette.textPrimary,
                 )
             }
-            IconButton(onClick = onToggleKeyboard, modifier = Modifier.height(48.dp)) {
+            IconButton(onClick = onToggleKeyboard, modifier = Modifier.size(40.dp)) {
                 LucideIcon(
                     Lucide.Keyboard,
                     contentDescription = if (keyboardOpen) "Hide keyboard" else "Show keyboard",
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = if (keyboardOpen) tokens.accent else tokens.palette.textPrimary,
                 )
             }
-            IconButton(onClick = onToggleFullScreen, modifier = Modifier.height(48.dp)) {
+            IconButton(onClick = onToggleFullScreen, modifier = Modifier.size(40.dp)) {
                 LucideIcon(
                     if (fullScreen) Lucide.Minimize else Lucide.Maximize,
                     contentDescription = if (fullScreen) "Exit full screen" else "Enter full screen",
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = if (fullScreen) tokens.accent else tokens.palette.textPrimary,
                 )
             }
-            IconButton(onClick = onReconnect, modifier = Modifier.height(48.dp)) {
+            IconButton(onClick = onReconnect, modifier = Modifier.size(40.dp)) {
                 LucideIcon(
                     Lucide.RefreshCw,
                     contentDescription = "Reconnect",
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = tokens.palette.textPrimary,
                 )
             }
@@ -1646,20 +1663,27 @@ private fun KeyCap(
     val bg = when {
         locked -> tokens.accent
         active -> tokens.accentSubtle
-        else -> tokens.palette.surfaceRaised
+        else -> tokens.palette.surfacePopover
     }
     val fg = when {
         locked -> tokens.onAccent
         active -> tokens.palette.textPrimary
         else -> tokens.palette.textSecondary
     }
+    val border = when {
+        locked -> tokens.accent
+        active -> tokens.accent.copy(alpha = 0.45f)
+        else -> tokens.palette.borderMedium
+    }
     Text(
         text = label,
         color = fg,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
         modifier = Modifier
             .clip(AndyShape.Interactive)
             .background(bg)
+            .border(1.dp, border, AndyShape.Interactive)
             .clickable(onClick = onClick)
             .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
     )
@@ -1668,17 +1692,11 @@ private fun KeyCap(
 @Composable
 private fun DisplayChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val tokens = andyTokens()
-    FilterChip(
+    FilterPill(
+        text = label,
         selected = selected,
+        color = tokens.palette.textSecondary,
         onClick = onClick,
-        label = { Text(label) },
-        shape = AndyShape.Interactive,
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = tokens.accentSubtle,
-            selectedLabelColor = tokens.palette.textPrimary,
-            containerColor = tokens.palette.surfaceRaised,
-            labelColor = tokens.palette.textSecondary,
-        ),
     )
 }
 

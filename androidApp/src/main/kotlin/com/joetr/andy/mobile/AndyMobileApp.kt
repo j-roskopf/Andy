@@ -2,36 +2,46 @@ package com.joetr.andy.mobile
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarDefaults
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -42,12 +52,15 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import app.andy.service.AppUpdateState
 import app.andy.ui.components.AndyHorizontalDivider
+import app.andy.ui.components.Button
 import app.andy.ui.components.LucideIcon
+import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySurfaceMode
 import app.andy.ui.theme.AndyTheme
 import app.andy.ui.theme.AndyTint
 import app.andy.ui.theme.DisplayFont
 import app.andy.ui.theme.andyTokens
+import com.joetr.andy.mobile.data.MobileThemeMode
 import com.joetr.andy.mobile.data.attention.AttentionPushService
 import com.joetr.andy.mobile.di.AndyMobileGraph
 import com.joetr.andy.mobile.navigation.MobileNavKey
@@ -59,6 +72,8 @@ import com.joetr.andy.mobile.ui.HostEditorScreen
 import com.joetr.andy.mobile.ui.HostEditorViewModel
 import com.joetr.andy.mobile.ui.HostsScreen
 import com.joetr.andy.mobile.ui.HostsViewModel
+import com.joetr.andy.mobile.ui.MobileCard
+import com.joetr.andy.mobile.ui.MobileTopBar
 import com.joetr.andy.mobile.ui.NewChatScreen
 import com.joetr.andy.mobile.ui.NewChatViewModel
 import com.joetr.andy.mobile.ui.ProjectsScreen
@@ -67,6 +82,7 @@ import com.joetr.andy.mobile.ui.ScreenViewModel
 import com.joetr.andy.mobile.ui.ScreenViewerScreen
 import com.joetr.andy.mobile.ui.SettingsScreen
 import com.joetr.andy.mobile.ui.SettingsViewModel
+import kotlinx.coroutines.launch
 
 /**
  * Andy Android companion — remote hosts, VNC screen, Network Access projects.
@@ -87,6 +103,7 @@ fun AndyMobileApp(
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val scope = rememberCoroutineScope()
     val repository = graph.hostRepository
     val voiceDefaultsStore = graph.voiceDefaultsStore
     val sessionManager = graph.sessionManager
@@ -97,6 +114,7 @@ fun AndyMobileApp(
 
     val initialTab = repository.selectedTab.value
     val backStack = rememberNavBackStack(MobileNavKey.Tabs(initialTab))
+    val themeMode by repository.themeMode.collectAsStateWithLifecycle()
 
     /** Prompt parked while the user picks a host from the voice no-host screen. */
     var parkedVoicePrompt by remember { mutableStateOf<String?>(null) }
@@ -210,9 +228,22 @@ fun AndyMobileApp(
 
     AndyTheme(
         tintId = AndyTint.Default.id,
-        surfaceModeId = AndySurfaceMode.PitchBlack.id,
+        surfaceModeId = if (themeMode == MobileThemeMode.Light) {
+            AndySurfaceMode.Light.id
+        } else {
+            AndySurfaceMode.PitchBlack.id
+        },
     ) {
         val tokens = andyTokens()
+        val view = LocalView.current
+        SideEffect {
+            activity?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = tokens.isLight
+                    isAppearanceLightNavigationBars = tokens.isLight
+                }
+            }
+        }
         val hosts by repository.hosts.collectAsStateWithLifecycle()
         val selectedId by repository.selectedHostId.collectAsStateWithLifecycle()
         val selectedHost = hosts.firstOrNull { it.id == selectedId } ?: hosts.firstOrNull()
@@ -253,60 +284,18 @@ fun AndyMobileApp(
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = !hideTabBar,
                                 ) {
-                                    Column {
-                                        AndyHorizontalDivider(color = tokens.palette.border)
-                                        NavigationBar(
-                                            containerColor = tokens.palette.sidebarBg,
-                                            tonalElevation = 0.dp,
-                                            windowInsets = NavigationBarDefaults.windowInsets,
-                                        ) {
-                                            MobileTab.entries.forEach { item ->
-                                                NavigationBarItem(
-                                                    selected = route.tab == item,
-                                                    onClick = {
-                                                        ensureTabs(item)
-                                                        if (item == MobileTab.Screen) {
-                                                            screenFullScreen = true
-                                                        } else {
-                                                            screenKeyboardOpen = false
-                                                        }
-                                                    },
-                                                    icon = {
-                                                        LucideIcon(
-                                                            item.icon,
-                                                            tint = LocalContentColor.current,
-                                                            modifier = Modifier.size(24.dp),
-                                                            contentDescription = item.label,
-                                                        )
-                                                    },
-                                                    label = {
-                                                        Text(
-                                                            item.label,
-                                                            fontFamily = DisplayFont,
-                                                            fontWeight = if (route.tab == item) {
-                                                                FontWeight.SemiBold
-                                                            } else {
-                                                                FontWeight.Medium
-                                                            },
-                                                        )
-                                                    },
-                                                    colors = NavigationBarItemDefaults.colors(
-                                                        selectedIconColor = tokens.accent,
-                                                        selectedTextColor = tokens.palette.textPrimary,
-                                                        indicatorColor = tokens.accentSubtle,
-                                                        unselectedIconColor = if (
-                                                            item == MobileTab.Settings && updateAvailable
-                                                        ) {
-                                                            tokens.accent
-                                                        } else {
-                                                            tokens.palette.textTertiary
-                                                        },
-                                                        unselectedTextColor = tokens.palette.textTertiary,
-                                                    ),
-                                                )
+                                    MobileBottomTabBar(
+                                        currentTab = route.tab,
+                                        updateAvailable = updateAvailable,
+                                        onSelect = { item ->
+                                            ensureTabs(item)
+                                            if (item == MobileTab.Screen) {
+                                                screenFullScreen = true
+                                            } else {
+                                                screenKeyboardOpen = false
                                             }
-                                        }
-                                    }
+                                        },
+                                    )
                                 }
                             },
                         ) { padding ->
@@ -398,6 +387,10 @@ fun AndyMobileApp(
                                         hostRepository = vm.repository,
                                         networkClient = sessionClient,
                                         hostDisplayName = selectedHost?.displayName,
+                                        themeMode = themeMode,
+                                        onThemeModeChange = { mode ->
+                                            scope.launch { repository.updateThemeMode(mode) }
+                                        },
                                     )
                                 }
                             }
@@ -448,33 +441,35 @@ fun AndyMobileApp(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                                        .padding(24.dp),
+                                        .background(tokens.palette.windowBg)
+                                        .windowInsetsPadding(WindowInsets.safeDrawing),
                                 ) {
-                                    Text(
-                                        "No host connected",
-                                        color = tokens.palette.textPrimary,
-                                        fontFamily = DisplayFont,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Text(
-                                        "Pair a host on the Hosts tab, then start this thread. Your prompt is kept below.",
-                                        color = tokens.palette.textSecondary,
-                                        modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
-                                    )
-                                    Text(
-                                        route.initialPrompt.orEmpty().ifBlank { "(empty prompt)" },
-                                        color = tokens.palette.textPrimary,
-                                    )
-                                    androidx.compose.material3.TextButton(
-                                        onClick = {
-                                            parkedVoicePrompt = route.initialPrompt
-                                            backStack.removeLastOrNull()
-                                            ensureTabs(MobileTab.Hosts)
-                                        },
-                                        modifier = Modifier.padding(top = 16.dp),
+                                    MobileTopBar(title = "No host connected")
+                                    MobileCard(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(16.dp),
                                     ) {
-                                        Text("Choose host")
+                                        Text(
+                                            "Pair a host on the Hosts tab, then start this thread. Your prompt is kept below.",
+                                            color = tokens.palette.textSecondary,
+                                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                                        )
+                                        Text(
+                                            route.initialPrompt.orEmpty().ifBlank { "(empty prompt)" },
+                                            color = tokens.palette.textPrimary,
+                                            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Button(
+                                            onClick = {
+                                                parkedVoicePrompt = route.initialPrompt
+                                                backStack.removeLastOrNull()
+                                                ensureTabs(MobileTab.Hosts)
+                                            },
+                                            shape = AndyShape.Interactive,
+                                        ) {
+                                            Text("Choose host")
+                                        }
                                     }
                                 }
                             } else {
@@ -509,6 +504,67 @@ fun AndyMobileApp(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun MobileBottomTabBar(
+    currentTab: MobileTab,
+    updateAvailable: Boolean,
+    onSelect: (MobileTab) -> Unit,
+) {
+    val tokens = andyTokens()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(tokens.palette.sidebarBg),
+    ) {
+        AndyHorizontalDivider(color = tokens.palette.border)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            MobileTab.entries.forEach { item ->
+                val selected = item == currentTab
+                val tint = when {
+                    selected -> tokens.accent
+                    item == MobileTab.Settings && updateAvailable -> tokens.accent
+                    else -> tokens.palette.textTertiary
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(AndyShape.Interactive)
+                        .background(
+                            if (selected) tokens.palette.surfaceSelected else Color.Transparent,
+                            AndyShape.Interactive,
+                        )
+                        .clickable(role = Role.Tab) { onSelect(item) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    LucideIcon(
+                        item.icon,
+                        tint = tint,
+                        modifier = Modifier.size(20.dp),
+                        contentDescription = item.label,
+                    )
+                    Text(
+                        item.label,
+                        fontFamily = DisplayFont,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        color = if (selected) tokens.palette.textPrimary else tokens.palette.textTertiary,
+                    )
+                }
+            }
+        }
     }
 }
 

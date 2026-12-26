@@ -85,6 +85,13 @@ private fun DockTab.toSavedTab(
         title = title,
         browserUrl = browserUrlOf(id)?.takeIf { it.isNotBlank() },
     )
+    DockTabKind.ProjectCanvas -> SavedDockTab(
+        kind = SavedDockTabKind.ProjectCanvas,
+        title = title,
+        projectId = projectId,
+        projectCanvasKey = projectCanvasKey,
+        projectSelectionId = projectSelectionId,
+    )
     DockTabKind.Chat -> SavedDockTab(
         kind = SavedDockTabKind.Chat,
         title = title,
@@ -247,6 +254,15 @@ private fun restorePane(
                     parentChatTaskId = savedTab.parentChatTaskId?.takeIf(isAgentTaskAlive),
                     title = savedTab.title,
                 )
+            }
+            SavedDockTabKind.ProjectCanvas -> {
+                val canvas = app.andy.ui.actions.ProjectCanvas.fromKey(savedTab.projectCanvasKey)
+                val projectId = savedTab.projectId
+                if (canvas == null || projectId == null) {
+                    null
+                } else {
+                    DockTab.projectCanvas(projectId, canvas, savedTab.projectSelectionId)
+                }
             }
         }
         if (restoredTab != null) {
@@ -441,6 +457,7 @@ private fun SavedDockPane.summaryLine(label: String): String? {
             SavedDockTabKind.Logs -> "Logs"
             SavedDockTabKind.Browser -> "Browser"
             SavedDockTabKind.Chat -> "Chat"
+            SavedDockTabKind.ProjectCanvas -> "Project"
         }
         if (count > 1) "$name \u00D7$count" else name
     }

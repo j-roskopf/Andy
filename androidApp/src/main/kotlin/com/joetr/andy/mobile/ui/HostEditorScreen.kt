@@ -1,7 +1,6 @@
 package com.joetr.andy.mobile.ui
 
 import android.app.Activity
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,16 +14,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,19 +27,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.andy.service.RemoteHostCapabilities
+import app.andy.ui.components.AndySwitch
 import app.andy.ui.components.Button
-import app.andy.ui.components.IconButton
 import app.andy.ui.components.Lucide
 import app.andy.ui.components.LucideIcon
 import app.andy.ui.components.OutlinedButton
-import app.andy.ui.theme.AndyLayout
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
@@ -58,7 +47,6 @@ import com.joetr.andy.mobile.data.secrets.BiometricConfirm
 import com.joetr.andy.mobile.data.secrets.KeystoreSecretStore
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HostEditorScreen(
     hostId: String?,
@@ -107,41 +95,18 @@ fun HostEditorScreen(
         modifier
             .fillMaxSize()
             .background(tokens.palette.windowBg)
-            .imePadding()
-            .padding(horizontal = AndySpace.Space4),
+            .imePadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = AndySpace.Space3, bottom = AndySpace.Space3),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
-        ) {
-            IconButton(
-                onClick = onDone,
-                modifier = Modifier.size(AndyLayout.ControlHeightMd),
-                contentDescription = "Back",
-            ) {
-                LucideIcon(
-                    Lucide.ArrowLeft,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = tokens.palette.textPrimary,
-                )
-            }
-            Text(
-                if (existing == null) "Add host" else "Edit host",
-                style = MaterialTheme.typography.headlineLarge,
-                fontFamily = DisplayFont,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.palette.textPrimary,
-            )
-        }
+        MobileTopBar(
+            title = if (existing == null) "Add host" else "Edit host",
+            onBack = onDone,
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = AndySpace.Space4, vertical = AndySpace.Space3),
             verticalArrangement = Arrangement.spacedBy(AndySpace.Space3),
         ) {
             MobileField(
@@ -199,7 +164,7 @@ fun HostEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(AndyShape.Interactive)
-                        .background(tokens.palette.surfaceRaised)
+                        .background(tokens.palette.surfacePopover)
                         .border(1.dp, tokens.palette.borderMedium, AndyShape.Interactive)
                         .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
                     verticalAlignment = Alignment.CenterVertically,
@@ -211,10 +176,15 @@ fun HostEditorScreen(
                         tint = tokens.accent,
                         modifier = Modifier.size(18.dp),
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(AndySpace.Space1),
+                    ) {
                         Text(
                             "Require fingerprint / screen lock",
                             style = MaterialTheme.typography.titleSmall,
+                            fontFamily = DisplayFont,
+                            fontWeight = FontWeight.SemiBold,
                             color = tokens.palette.textPrimary,
                         )
                         Text(
@@ -223,13 +193,9 @@ fun HostEditorScreen(
                             color = tokens.palette.textSecondary,
                         )
                     }
-                    Switch(
+                    AndySwitch(
                         checked = requireBiometric,
                         onCheckedChange = { requireBiometric = it },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = tokens.onAccent,
-                            checkedTrackColor = tokens.accent,
-                        ),
                     )
                 }
             }
@@ -268,7 +234,7 @@ fun HostEditorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(AndyShape.Interactive)
-                    .background(tokens.palette.sidebarBg)
+                    .background(tokens.palette.surfacePopover)
                     .border(1.dp, tokens.palette.borderMedium, AndyShape.Interactive)
                     .padding(AndySpace.Space3),
                 verticalAlignment = Alignment.Top,
@@ -297,7 +263,7 @@ fun HostEditorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(vertical = AndySpace.Space3),
+                .padding(horizontal = AndySpace.Space4, vertical = AndySpace.Space3),
             horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
         ) {
             OutlinedButton(
@@ -375,56 +341,5 @@ fun HostEditorScreen(
             }
         }
     }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun MobileField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    password: Boolean = false,
-    singleLine: Boolean = true,
-    keyboardType: KeyboardType = KeyboardType.Text,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = andyTokens()
-    val bringIntoView = remember { BringIntoViewRequester() }
-    val scope = rememberCoroutineScope()
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier
-            .fillMaxWidth()
-            .bringIntoViewRequester(bringIntoView)
-            .onFocusEvent { state ->
-                if (state.isFocused) {
-                    scope.launch { bringIntoView.bringIntoView() }
-                }
-            },
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
-        singleLine = singleLine,
-        visualTransformation = if (password) {
-            PasswordVisualTransformation()
-        } else {
-            androidx.compose.ui.text.input.VisualTransformation.None
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        shape = AndyShape.Interactive,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = tokens.accent,
-            unfocusedBorderColor = tokens.palette.borderMedium,
-            focusedLabelColor = tokens.accent,
-            cursorColor = tokens.accent,
-            focusedTextColor = tokens.palette.textPrimary,
-            unfocusedTextColor = tokens.palette.textPrimary,
-            focusedContainerColor = tokens.palette.surfaceRaised,
-            unfocusedContainerColor = tokens.palette.surfaceRaised,
-            focusedPlaceholderColor = tokens.palette.textTertiary,
-            unfocusedPlaceholderColor = tokens.palette.textTertiary,
-        ),
-    )
 }
 

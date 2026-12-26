@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,9 +84,13 @@ import app.andy.service.AppService
 import app.andy.service.LogcatService
 import app.andy.service.MirrorEngine
 import app.andy.ui.actions.ActionIcon
+import app.andy.ui.actions.ProjectCanvas
+import app.andy.ui.actions.ProjectCanvasDockPane
+import app.andy.model.ActionsConfig
 import app.andy.ui.components.Lucide
 import app.andy.ui.components.LucideIcon
 import app.andy.ui.components.EmptyState
+import app.andy.ui.components.RetainedDestination
 import app.andy.LocalSuppressHeavyweightSurfaces
 import app.andy.ui.components.PanelCard
 import app.andy.ui.components.TabBarItem
@@ -114,7 +119,7 @@ private val DockContentCornerInset = AndySpace.Space2
 private enum class PaneToggleEdge { Left, Right, Bottom }
 
 /** Kind of surface shown inside a dock tab. */
-internal enum class DockTabKind { Live, Terminal, Logs, Browser, Chat }
+internal enum class DockTabKind { Live, Terminal, Logs, Browser, Chat, ProjectCanvas }
 
 /**
  * One tab inside a right/bottom dock pane. A Terminal-kind tab is itself a whole split
@@ -142,6 +147,11 @@ internal data class DockTab(
     /** Split tree of device panes inside a Live workspace tab. */
     val liveTree: LivePaneNode? = null,
     val focusedLiveLeafId: String? = null,
+    /** Project canvas tab — project owning the destination and which destination it shows. */
+    val projectId: String? = null,
+    val projectCanvasKey: String? = null,
+    /** Project canvas tab — selected workflow task/artifact carried into the view, if any. */
+    val projectSelectionId: String? = null,
 ) {
     companion object {
         /** Independent Live mirror workspace — seeded with a single-leaf [liveTree]. */
@@ -181,6 +191,19 @@ internal data class DockTab(
             agentTaskId = agentTaskId,
             parentChatTaskId = parentChatTaskId,
         )
+        /** A project destination (Timeline, Tasks, Kanban, …) hosted in the shell's right dock. */
+        fun projectCanvas(
+            projectId: String,
+            canvas: ProjectCanvas,
+            selectionId: String? = null,
+        ): DockTab = DockTab(
+            id = "project:${projectId}:${canvas.key}",
+            kind = DockTabKind.ProjectCanvas,
+            title = canvas.label,
+            projectId = projectId,
+            projectCanvasKey = canvas.key,
+            projectSelectionId = selectionId,
+        )
     }
 }
 
@@ -207,7 +230,8 @@ internal data class DockPane(
         // are independent and merge only on an exact id match.
         val existing = when (tab.kind) {
             DockTabKind.Logs, DockTabKind.Browser -> tabs.firstOrNull { it.kind == tab.kind }
-            DockTabKind.Live, DockTabKind.Terminal, DockTabKind.Chat -> tabs.firstOrNull { it.id == tab.id }
+            DockTabKind.Live, DockTabKind.Terminal, DockTabKind.Chat, DockTabKind.ProjectCanvas ->
+                tabs.firstOrNull { it.id == tab.id }
         }
         return if (existing != null) {
             copy(visible = true, activeTabId = existing.id)
@@ -306,7 +330,7 @@ internal data class DockPane(
      */
     fun forDisplay(showChat: Boolean): DockPane {
         if (showChat) return this
-        val remaining = tabs.filter { it.kind != DockTabKind.Chat }
+        val remaining = tabs.filter { it.kind != DockTabKind.Chat && it.kind != DockTabKind.ProjectCanvas }
         if (remaining.size == tabs.size) return this
         if (remaining.isEmpty()) return DockPane()
         val nextActive = remaining.firstOrNull { it.id == activeTabId }?.id ?: remaining.last().id
@@ -706,6 +730,7 @@ private fun DockKindIcon(kind: DockTabKind, modifier: Modifier = Modifier) {
             DockTabKind.Logs -> Lucide.AlignJustify
             DockTabKind.Browser -> Lucide.Globe
             DockTabKind.Chat -> Lucide.MessageSquare
+            DockTabKind.ProjectCanvas -> Lucide.LayoutGrid
         },
         TextSecondary,
         modifier,
@@ -785,6 +810,12 @@ internal fun ShellDockDrawer(
     onBrowserNav: (tabId: String, BrowserNavCommand) -> Unit = { _, _ -> },
     onBrowserNavStateChanged: (tabId: String, title: String?, url: String, canGoBack: Boolean, canGoForward: Boolean, loading: Boolean) -> Unit = { _, _, _, _, _, _ -> },
     workspaceState: WorkspaceState = WorkspaceState(),
+    onUpdateWorkspace: ((WorkspaceState) -> WorkspaceState) -> Unit = {},
+    actionsConfig: ActionsConfig = ActionsConfig(),
+    onActionsConfigChange: (ActionsConfig) -> Unit = {},
+    onOpenProjectCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit = { _, _, _ -> },
+    onProjectCanvasSelectionChange: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit = { _, _, _ -> },
+    onNotifyTerminalRun: (String) -> Unit = {},
     onStartSideChat: (tabId: String, prompt: String, launch: SideChatLaunchConfig) -> Unit = { _, _, _ -> },
     sideChatLaunchingIds: Set<String> = emptySet(),
     showChatTabs: Boolean = true,
@@ -941,6 +972,7 @@ internal fun ShellDockDrawer(
                     DockTabKind.Terminal -> dockActionStatusColor(runningAction?.status)
                     DockTabKind.Browser -> Cyan
                     DockTabKind.Chat -> if (chatTask?.unread == true) Yellow else Cyan
+                    DockTabKind.ProjectCanvas -> Cyan
                 }
                 val selected = tab.id == active?.id
                 // Split Live tabs own per-pane device pickers; the dock tab is just a workspace label.
@@ -967,6 +999,7 @@ internal fun ShellDockDrawer(
                         DockTabKind.Browser ->
                             browserPaneOf(tab.id).title?.takeIf { it.isNotBlank() } ?: "Browser"
                         DockTabKind.Chat -> chatTask?.title?.takeIf { it.isNotBlank() } ?: "Side chat"
+                        DockTabKind.ProjectCanvas -> tab.title ?: "Project"
                     },
                     selected = selected,
                     onClick = {
@@ -1046,6 +1079,11 @@ internal fun ShellDockDrawer(
                             )
                             DockTabKind.Browser -> LucideIcon(Lucide.Globe, if (selected) accent else accent.copy(alpha = 0.6f), Modifier.size(12.dp))
                             DockTabKind.Chat -> LucideIcon(Lucide.MessageSquare, if (selected) accent else accent.copy(alpha = 0.6f), Modifier.size(12.dp))
+                            DockTabKind.ProjectCanvas -> LucideIcon(
+                                ProjectCanvas.fromKey(tab.projectCanvasKey)?.icon ?: Lucide.LayoutGrid,
+                                if (selected) accent else accent.copy(alpha = 0.6f),
+                                Modifier.size(12.dp),
+                            )
                         }
                     },
                     trailing = { hovered ->
@@ -1121,7 +1159,8 @@ internal fun ShellDockDrawer(
         // card edges rather than boxing them in — that's what makes them feel like a real
         // terminal/device/chat surface instead of a widget floating inside a card.
         val edgeToEdge = active?.kind == DockTabKind.Live || active?.kind == DockTabKind.Terminal ||
-            active?.kind == DockTabKind.Browser || active?.kind == DockTabKind.Chat
+            active?.kind == DockTabKind.Browser || active?.kind == DockTabKind.Chat ||
+            active?.kind == DockTabKind.ProjectCanvas
         BoxWithConstraints(
             Modifier
                 .weight(1f)
@@ -1226,8 +1265,24 @@ internal fun ShellDockDrawer(
                     onStart = { prompt, launch -> onStartSideChat(active.id, prompt, launch) },
                     modifier = Modifier.fillMaxSize(),
                 )
+                // Project canvases are retained below so local drafts and selection survive
+                // switching away to another dock tab.
+                DockTabKind.ProjectCanvas -> Unit
                 null -> EmptyState("Choose Live, Terminal, Browser, or Chat")
             }
+            RetainedProjectCanvasDockContent(
+                services = services,
+                pane = pane,
+                active = active,
+                actionsConfig = actionsConfig,
+                onActionsConfigChange = onActionsConfigChange,
+                workspaceState = workspaceState,
+                onUpdateWorkspace = onUpdateWorkspace,
+                viewedAgentTaskId = viewedAgentTaskId,
+                onOpenProjectCanvas = onOpenProjectCanvas,
+                onProjectCanvasSelectionChange = onProjectCanvasSelectionChange,
+                onNotifyTerminalRun = onNotifyTerminalRun,
+            )
             RetainedBrowserDockContent(
                 services = services,
                 pane = pane,
@@ -1238,6 +1293,59 @@ internal fun ShellDockDrawer(
             )
         }
     }
+}
+
+/**
+ * Keeps visited project canvas tabs in composition while the user switches to another
+ * dock tab, so local editor drafts and selection survive the round trip.
+ */
+@Composable
+private fun RetainedProjectCanvasDockContent(
+    services: AndyServices,
+    pane: DockPane,
+    active: DockTab?,
+    actionsConfig: ActionsConfig,
+    onActionsConfigChange: (ActionsConfig) -> Unit,
+    workspaceState: WorkspaceState,
+    onUpdateWorkspace: ((WorkspaceState) -> WorkspaceState) -> Unit,
+    viewedAgentTaskId: String?,
+    onOpenProjectCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit,
+    onProjectCanvasSelectionChange: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit,
+    onNotifyTerminalRun: (String) -> Unit,
+) {
+    pane.tabs
+        .filter { it.kind == DockTabKind.ProjectCanvas }
+        .forEach { tab ->
+            key(tab.id) {
+                val projectId = tab.projectId
+                val canvas = ProjectCanvas.fromKey(tab.projectCanvasKey)
+                val isActive = active?.id == tab.id
+                RetainedDestination(active = isActive) {
+                    if (projectId == null || canvas == null || canvas == ProjectCanvas.Chat) {
+                        EmptyState("Project view unavailable", modifier = Modifier.fillMaxSize())
+                    } else {
+                        ProjectCanvasDockPane(
+                            services = services,
+                            projectId = projectId,
+                            canvas = canvas,
+                            config = actionsConfig,
+                            onConfigChange = onActionsConfigChange,
+                            workspaceState = workspaceState,
+                            onUpdateWorkspace = onUpdateWorkspace,
+                            viewedAgentTaskId = viewedAgentTaskId,
+                            initialSelectionId = tab.projectSelectionId,
+                            onOpenCanvas = onOpenProjectCanvas,
+                            onSelectionChange = { selectionId ->
+                                onProjectCanvasSelectionChange(projectId, canvas, selectionId)
+                            },
+                            onNotifyTerminalRun = onNotifyTerminalRun,
+                            active = isActive,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
 }
 
 /**

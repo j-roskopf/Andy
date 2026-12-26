@@ -3,7 +3,6 @@ package com.joetr.andy.mobile.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,8 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.andy.ui.components.Card
-import app.andy.ui.components.CardVariant
 import app.andy.ui.components.OutlinedButton
 import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
@@ -78,13 +75,8 @@ fun LocalNetworkAccessCard(
     modifier: Modifier = Modifier,
 ) {
     val tokens = andyTokens()
-    Card(
+    MobileCard(
         modifier = modifier.fillMaxWidth(),
-        variant = CardVariant.Default,
-        shape = AndyShape.Sheet,
-        backgroundColor = tokens.palette.surfaceRaised,
-        borderColor = tokens.palette.borderMedium,
-        contentPadding = PaddingValues(AndySpace.Space4),
         verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
     ) {
         Text(

@@ -106,7 +106,7 @@ fun AutomationsScreen(
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    Box(modifier.fillMaxSize().background(AndyColors.ContentBg)) {
+    Box(modifier.fillMaxSize().background(AndyColors.SurfaceRaised)) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = AndySpace.Space6, vertical = AndySpace.Space5),
@@ -345,7 +345,7 @@ private fun AutomationEditor(
         if (match != null) useCustomModel = false
     }
 
-    Box(Modifier.fillMaxSize().background(AndyColors.ContentBg).padding(AndySpace.Space5)) {
+    Box(Modifier.fillMaxSize().background(AndyColors.SurfaceRaised).padding(AndySpace.Space5)) {
         Column(
             Modifier
                 .align(Alignment.Center)

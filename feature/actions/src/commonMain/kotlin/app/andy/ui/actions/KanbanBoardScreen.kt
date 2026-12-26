@@ -136,12 +136,13 @@ fun KanbanBoardScreen(
     project: ActionProject,
     onOpenChat: (String) -> Unit,
     onCreateSpec: (KanbanCard) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (services.kanban is UnavailableKanbanService) {
         EmptyState(
             "Kanban isn't available while Andy is connected to a running andyd. " +
                 "Quit andyd and restart Andy to edit your board.",
-            modifier = Modifier.fillMaxSize(),
+            modifier = modifier.fillMaxSize(),
         )
         return
     }
@@ -256,9 +257,7 @@ fun KanbanBoardScreen(
     }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = AndySpace.Space4),
+        modifier.fillMaxSize(),
     ) {
         KanbanBoardHeader(
             board = board,
@@ -273,8 +272,7 @@ fun KanbanBoardScreen(
             Row(
                 Modifier
                     .fillMaxSize()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(bottom = AndySpace.Space4),
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(AndySpace.Space4),
             ) {
                 board.lanes.forEachIndexed { laneIndex, lane ->

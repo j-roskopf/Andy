@@ -47,6 +47,12 @@ enum class ScreenDisplayMode {
     VirtualHevc,
 }
 
+/** Persisted appearance for the phone-only Andy workspace theme. */
+enum class MobileThemeMode {
+    Dark,
+    Light,
+}
+
 @Serializable
 data class ScreenSharingPreferences(
     val displayMode: ScreenDisplayMode = ScreenDisplayMode.Mirror,
@@ -94,6 +100,9 @@ class HostRepository(
     private val _screenPrefs = MutableStateFlow(ScreenSharingPreferences())
     val screenPrefs: StateFlow<ScreenSharingPreferences> = _screenPrefs.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(MobileThemeMode.Dark)
+    val themeMode: StateFlow<MobileThemeMode> = _themeMode.asStateFlow()
+
     val selectedHost: SavedHost?
         get() {
             val id = _selectedHostId.value
@@ -110,6 +119,16 @@ class HostRepository(
                 .firstOrNull { it.name == meta.data.first()[KEY_SELECTED_TAB] }
                 ?: MobileTab.Hosts
             _screenPrefs.value = loadScreenPrefs()
+            _themeMode.value = MobileThemeMode.entries
+                .firstOrNull { it.name == meta.data.first()[KEY_THEME_MODE] }
+                ?: MobileThemeMode.Dark
+        }
+    }
+
+    suspend fun updateThemeMode(mode: MobileThemeMode) {
+        withContext(Dispatchers.IO) {
+            _themeMode.value = mode
+            meta.edit { prefs -> prefs[KEY_THEME_MODE] = mode.name }
         }
     }
 
@@ -367,6 +386,7 @@ class HostRepository(
         private val KEY_HOSTS = stringPreferencesKey("hosts_json")
         private val KEY_SELECTED = stringPreferencesKey("selected_host_id")
         private val KEY_SELECTED_TAB = stringPreferencesKey("selected_tab")
+        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_VNC_QUALITY = stringPreferencesKey("vnc_stream_quality")
         private val KEY_VNC_BUFFER_MODE = booleanPreferencesKey("vnc_keyboard_buffer_mode")
         private val KEY_SCREEN_PREFS = stringPreferencesKey("screen_sharing_prefs_json")

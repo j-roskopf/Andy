@@ -25,6 +25,7 @@ import app.andy.service.UnavailableActionRunService
 import app.andy.service.UnavailableDeviceService
 import app.andy.service.UnavailableIosDeviceService
 import app.andy.service.createUnavailableAndyServices
+import app.andy.ui.actions.ProjectCanvas
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlin.coroutines.EmptyCoroutineContext
@@ -47,6 +48,48 @@ class ShellStateLayoutTest {
         status = ActionRunStatus.Running,
         startedAtMillis = 1000L,
     )
+
+    @Test
+    fun openProjectCanvasOpensFocusesAndClosesViaChat() {
+        val state = ShellState(createUnavailableAndyServices(), CoroutineScope(EmptyCoroutineContext))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        assertEquals(ProjectCanvas.Tasks, state.activeProjectCanvasFor("proj-1"))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Timeline, selectionId = "task-a")
+        assertEquals(ProjectCanvas.Timeline, state.activeProjectCanvasFor("proj-1"))
+        assertEquals("project:proj-1:timeline", state.docks.right.activeTabId)
+        assertEquals("task-a", state.docks.right.activeTab?.projectSelectionId)
+        assertEquals(2, state.docks.right.tabs.size)
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        assertEquals(ProjectCanvas.Tasks, state.activeProjectCanvasFor("proj-1"))
+        assertEquals(2, state.docks.right.tabs.size)
+        state.openProjectCanvas("proj-1", ProjectCanvas.Chat)
+        assertNull(state.activeProjectCanvasFor("proj-1"))
+        assertEquals(0, state.docks.right.tabs.size)
+    }
+
+    @Test
+    fun updateProjectCanvasSelectionPersistsSelectionOnExistingTab() {
+        val state = ShellState(createUnavailableAndyServices(), CoroutineScope(EmptyCoroutineContext))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        state.updateProjectCanvasSelection("proj-1", ProjectCanvas.Tasks, "task-b")
+        assertEquals("task-b", state.docks.right.activeTab?.projectSelectionId)
+        state.updateProjectCanvasSelection("proj-1", ProjectCanvas.Tasks, null)
+        assertNull(state.docks.right.activeTab?.projectSelectionId)
+        // Missing tabs are ignored without creating one.
+        state.updateProjectCanvasSelection("proj-1", ProjectCanvas.Kanban, "task-c")
+        assertEquals(1, state.docks.right.tabs.size)
+    }
+
+    @Test
+    fun clearProjectCanvasTabsRemovesCanvasTabsFromBothDocks() {
+        val state = ShellState(createUnavailableAndyServices(), CoroutineScope(EmptyCoroutineContext))
+        state.openProjectCanvas("proj-1", ProjectCanvas.Tasks)
+        state.openProjectCanvas("proj-1", ProjectCanvas.Timeline)
+        state.clearProjectCanvasTabs()
+        assertNull(state.docks.right.activeTab)
+        assertTrue(state.docks.right.tabs.isEmpty())
+        assertTrue(state.docks.bottom.tabs.isEmpty())
+    }
 
     @Test
     fun loadDockLayoutClearsTerminalRunStateWhenRestoredLayoutHasNoFocusedTerminal() {
