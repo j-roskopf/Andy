@@ -62,6 +62,7 @@ fun ProjectCanvasDockPane(
     onOpenCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit = { _, _, _ -> },
     onSelectionChange: (selectionId: String?) -> Unit = {},
     onNotifyTerminalRun: (String) -> Unit = {},
+    active: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val project = config.projects.firstOrNull { it.id == projectId }
@@ -95,6 +96,7 @@ fun ProjectCanvasDockPane(
         onOpenCanvas = onOpenCanvas,
         onSelectionChange = onSelectionChange,
         onNotifyTerminalRun = onNotifyTerminalRun,
+        active = active,
         modifier = paneModifier,
     )
 }
@@ -113,6 +115,7 @@ private fun ProjectCanvasDockContent(
     onOpenCanvas: (projectId: String, canvas: ProjectCanvas, selectionId: String?) -> Unit,
     onSelectionChange: (selectionId: String?) -> Unit,
     onNotifyTerminalRun: (String) -> Unit,
+    active: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -173,7 +176,8 @@ private fun ProjectCanvasDockContent(
                 projectTasks.firstOrNull { it.id == attempt.runId && it.unread }?.id
             }
         }
-        LaunchedEffect(unreadRunIds) {
+        LaunchedEffect(unreadRunIds, active) {
+            if (!active) return@LaunchedEffect
             unreadRunIds.forEach { runId -> services.agentRuns.markRead(runId) }
         }
     }

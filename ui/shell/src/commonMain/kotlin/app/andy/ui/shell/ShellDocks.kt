@@ -1339,6 +1339,7 @@ private fun RetainedProjectCanvasDockContent(
                                 onProjectCanvasSelectionChange(projectId, canvas, selectionId)
                             },
                             onNotifyTerminalRun = onNotifyTerminalRun,
+                            active = isActive,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
