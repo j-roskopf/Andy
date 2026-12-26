@@ -33,9 +33,9 @@ fun EmptyState(
     icon: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val blockPadding = if (compact) AndySpace.Space4 else AndySpace.Space8
+    val blockPadding = if (compact) AndySpace.Space4 else AndySpace.Space6
     val inlinePadding = if (compact) AndySpace.Space4 else AndySpace.Space6
-    val gap = if (compact) AndySpace.Space2 else AndySpace.Space4
+    val gap = if (compact) AndySpace.Space2 else AndySpace.Space3
     Column(
         modifier
             .fillMaxWidth()
@@ -53,9 +53,9 @@ fun EmptyState(
                 title,
                 color = TextPrimary,
                 fontFamily = DisplayFont,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = if (compact) 14.sp else 16.sp,
-                lineHeight = if (compact) 20.sp else 24.sp,
+                fontWeight = FontWeight.Medium,
+                fontSize = if (compact) 13.sp else 14.sp,
+                lineHeight = if (compact) 18.sp else 20.sp,
                 textAlign = TextAlign.Center,
             )
             if (description != null) {
@@ -63,8 +63,8 @@ fun EmptyState(
                     description,
                     color = TextSecondary,
                     fontFamily = DisplayFont,
-                    fontSize = if (compact) 12.sp else 14.sp,
-                    lineHeight = if (compact) 16.sp else 20.sp,
+                    fontSize = if (compact) 12.sp else 13.sp,
+                    lineHeight = if (compact) 16.sp else 19.sp,
                     textAlign = TextAlign.Center,
                 )
             }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,14 +27,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.andy.ui.theme.AndyColors
 import app.andy.ui.theme.AndyLayout
-import app.andy.ui.theme.AndyRadius
+import app.andy.ui.theme.AndyShape
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
 import app.andy.ui.theme.MonoFont
@@ -43,6 +41,10 @@ import app.andy.ui.theme.PaneDividerTint
 import app.andy.ui.theme.TextPrimary
 import app.andy.ui.theme.TextSecondary
 
+/**
+ * Workspace split — a quiet project/thread rail flush against the main canvas,
+ * separated by one hairline rather than nested cards or margins.
+ */
 @Composable
 fun WorkspaceSplit(
     sidebarWidth: Dp = AndyLayout.ListWidth,
@@ -68,13 +70,13 @@ fun WorkspaceSplit(
 @Composable
 fun WorkspaceRail(
     modifier: Modifier = Modifier,
-    contentSpacing: Dp = AndySpace.Space3,
+    contentSpacing: Dp = AndySpace.Space2,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier
             .rightBorder(PaneDividerTint)
-            .padding(end = AndySpace.Space3),
+            .padding(horizontal = AndySpace.Space2, vertical = AndySpace.Space2),
         verticalArrangement = Arrangement.spacedBy(contentSpacing),
         content = content,
     )
@@ -88,11 +90,11 @@ fun WorkspaceRailHeader(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
-        modifier.fillMaxWidth(),
+        modifier.fillMaxWidth().padding(horizontal = AndySpace.Space1, vertical = AndySpace.Space1),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(
                 title,
                 color = TextPrimary,
@@ -105,9 +107,9 @@ fun WorkspaceRailHeader(
             if (subtitle != null) {
                 Text(
                     subtitle,
-                    color = TextSecondary,
-                    fontFamily = MonoFont,
-                    fontSize = 10.sp,
+                    color = AndyColors.TextTertiary,
+                    fontFamily = DisplayFont,
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -153,22 +155,27 @@ fun WorkspaceItemRow(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
+    val background = when {
+        selected -> AndyColors.SurfaceSelected
+        hovered -> AndyColors.SurfaceHover
+        else -> Color.Transparent
+    }
     Row(
         modifier
             .fillMaxWidth()
             .padding(start = if (indented) AndySpace.Space4 else 0.dp)
-            .clip(RoundedCornerShape(AndyRadius.Control))
-            .background(if (selected) AndyColors.SurfaceSelected else Color.Transparent)
+            .clip(AndyShape.Row)
+            .background(background, AndyShape.Row)
             .hoverable(interactionSource)
-            .clickable(onClick = onClick)
-            .padding(horizontal = AndySpace.Space4, vertical = if (subtitle == null) 11.dp else AndySpace.Space3),
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = if (subtitle == null) 7.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         leading?.invoke()
         Column(
             Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 title,
@@ -176,6 +183,7 @@ fun WorkspaceItemRow(
                 fontFamily = DisplayFont,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -183,15 +191,16 @@ fun WorkspaceItemRow(
                 Text(
                     subtitle,
                     color = AndyColors.TextTertiary,
-                    fontFamily = MonoFont,
+                    fontFamily = DisplayFont,
                     fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         trailing?.let {
-            Box(Modifier.alpha(if (selected || hovered) 1f else 0.55f)) { it() }
+            Box(Modifier.alpha(if (selected || hovered) 1f else 0.72f)) { it() }
         }
     }
 }
@@ -212,21 +221,21 @@ fun WorkspaceSectionLabel(
         modifier
             .fillMaxWidth()
             .then(clickableModifier)
-            .padding(horizontal = 2.dp, vertical = 2.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             title,
-            color = TextSecondary.copy(alpha = 0.82f),
-            fontFamily = MonoFont,
-            fontSize = 10.sp,
+            color = TextSecondary,
+            fontFamily = DisplayFont,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
         )
         if (count != null) {
             Text(
                 count.toString(),
-                color = TextSecondary.copy(alpha = 0.55f),
+                color = AndyColors.TextTertiary,
                 fontFamily = MonoFont,
                 fontSize = 10.sp,
             )

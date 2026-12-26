@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -51,7 +52,8 @@ fun TopNav(
     Row(
         modifier
             .fillMaxWidth()
-            .padding(start = AndySpace.Space2, end = AndySpace.Space2, top = AndySpace.Space2, bottom = AndySpace.Space1),
+            .height(52.dp)
+            .padding(start = 14.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -59,7 +61,7 @@ fun TopNav(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AndySpace.Space4),
         ) {
-            Box(Modifier.widthIn(max = 220.dp)) { heading() }
+            Box(Modifier.widthIn(max = 380.dp)) { heading() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
@@ -90,8 +92,8 @@ fun TopNavHeading(
             color = TextPrimary,
             fontFamily = DisplayFont,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 16.sp,
-            lineHeight = 20.sp,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -100,8 +102,8 @@ fun TopNavHeading(
                 subtitle,
                 color = AndyColors.TextTertiary,
                 fontFamily = DisplayFont,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -38,6 +38,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -136,26 +138,55 @@ fun ChatComposerLayout(
             modifier = Modifier.fillMaxWidth(),
             highlighted = highlighted,
             contentPadding = PaddingValues(
-                start = AndySpace.Space3,
-                end = AndySpace.Space3,
-                top = AndySpace.Space2,
-                bottom = AndySpace.Space3,
+                start = 14.dp,
+                end = 14.dp,
+                top = 10.dp,
+                bottom = 10.dp,
             ),
         ) {
-            ChatComposerTopBar(
-                onMentionClick = onMentionClick,
-                onAttachClick = onAttachClick,
-                attachEnabled = attachEnabled,
-                mentionEnabled = mentionEnabled,
-                contextFraction = contextFraction,
-                contextTooltip = contextTooltip,
-                trailing = topBarTrailing,
-            )
             input()
             belowInput?.invoke(this)
             ChatComposerBottomBar(
-                leading = bottomBarLeading,
-                trailing = bottomBarTrailing,
+                leading = {
+                    // Keep the attach control in the bottom toolbar, left of the
+                    // provider/model chips, so the prompt area stays calm.
+                    if (onAttachClick != null) {
+                        ComposerAttachButton(
+                            onClick = onAttachClick,
+                            enabled = attachEnabled,
+                        )
+                    }
+                    if (onMentionClick != null) {
+                        ComposerMentionButton(
+                            onClick = onMentionClick,
+                            enabled = mentionEnabled,
+                        )
+                    }
+                    bottomBarLeading()
+                },
+                trailing = {
+                    if (contextFraction != null) {
+                        val progressModifier = Modifier
+                            .widthIn(min = 44.dp, max = 72.dp)
+                            .padding(vertical = 6.dp)
+                        val tooltip = contextTooltip?.takeIf { it.isNotBlank() }
+                        if (tooltip != null) {
+                            Tooltip(text = tooltip) {
+                                ChatComposerContextProgress(
+                                    fraction = contextFraction,
+                                    modifier = progressModifier,
+                                )
+                            }
+                        } else {
+                            ChatComposerContextProgress(
+                                fraction = contextFraction,
+                                modifier = progressModifier,
+                            )
+                        }
+                    }
+                    topBarTrailing?.invoke(this)
+                    bottomBarTrailing()
+                },
                 wrapControls = wrapBottomControls,
             )
             footer?.invoke(this)
@@ -169,30 +200,12 @@ private fun ChatComposerHeaderArea(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(
-        topStart = AndyRadius.Sheet,
-        topEnd = AndyRadius.Sheet,
-        bottomStart = HeaderAreaBottomRadius,
-        bottomEnd = HeaderAreaBottomRadius,
-    )
     Column(
-        modifier = modifier
-            .shadow(elevation = 1.dp, shape = shape, clip = false)
-            // Tertiary / rail / well tone — distinct from SurfacePopover (composer / chat chrome) in every mode.
-            .background(AndyColors.SidebarBg, shape)
-            .padding(
-                start = AndySpace.Space3,
-                end = AndySpace.Space3,
-                top = AndySpace.Space2,
-                bottom = AndySpace.Space2,
-            ),
+        modifier = modifier.padding(bottom = 6.dp, start = 4.dp, end = 4.dp),
         verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
         content = content,
     )
 }
-
-/** Soft bottom corners on the strip above the chat frame — just enough to read as rounded. */
-private val HeaderAreaBottomRadius: Dp = 4.dp
 
 /** Collapsible flow row for referenced files, skills, and images in the composer header area. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -556,66 +569,24 @@ private fun ChatComposerDrawerChip(
 }
 
 @Composable
-private fun ChatComposerTopBar(
-    onMentionClick: (() -> Unit)?,
-    onAttachClick: (() -> Unit)?,
-    attachEnabled: Boolean,
-    mentionEnabled: Boolean,
-    contextFraction: Float?,
-    contextTooltip: String?,
-    trailing: (@Composable RowScope.() -> Unit)?,
+private fun ComposerAttachButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
 ) {
-    Row(
-        Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+    Box(
+        Modifier
+            .size(AndyLayout.ToolbarButtonSize)
+            .clip(AndyShape.Interactive)
+            .semantics { contentDescription = "Attach file" }
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onAttachClick != null) {
-                IconButton(
-                    onClick = onAttachClick,
-                    enabled = attachEnabled,
-                    contentDescription = "Attach file",
-                ) {
-                    LucideIcon(
-                        Lucide.Paperclip,
-                        if (attachEnabled) TextSecondary else AndyColors.TextDisabled,
-                        Modifier.size(AndyLayout.IconLg),
-                    )
-                }
-            }
-            if (onMentionClick != null) {
-                ComposerMentionButton(
-                    onClick = onMentionClick,
-                    enabled = mentionEnabled,
-                )
-            }
-        }
-        Box(Modifier.weight(1f))
-        if (contextFraction != null) {
-            // Vertical padding widens the hover target; the fill itself is only 6.dp tall.
-            val progressModifier = Modifier
-                .widthIn(min = 72.dp, max = 140.dp)
-                .padding(vertical = AndySpace.Space2)
-            val tooltip = contextTooltip?.takeIf { it.isNotBlank() }
-            if (tooltip != null) {
-                Tooltip(text = tooltip) {
-                    ChatComposerContextProgress(
-                        fraction = contextFraction,
-                        modifier = progressModifier,
-                    )
-                }
-            } else {
-                ChatComposerContextProgress(
-                    fraction = contextFraction,
-                    modifier = progressModifier,
-                )
-            }
-        }
-        trailing?.invoke(this)
+        LucideIcon(
+            Lucide.Paperclip,
+            if (enabled) TextSecondary else AndyColors.TextDisabled,
+            Modifier.size(16.dp),
+        )
     }
 }
 
@@ -627,8 +598,9 @@ private fun ComposerMentionButton(
     val contentColor = if (enabled) TextSecondary else AndyColors.TextDisabled
     Box(
         Modifier
-            .size(AndyLayout.ControlHeightMd)
+            .size(AndyLayout.ToolbarButtonSize)
             .clip(AndyShape.Interactive)
+            .semantics { contentDescription = "Mention" }
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -658,14 +630,14 @@ fun ChatComposerContextProgress(
         else -> tokens.accent
     }
     val trackColor = if (AndyColors.isLight) {
-        Color(0xFF053659).copy(alpha = 0.06f)
+        Color(0xFFE4E4E7)
     } else {
-        Color(0xFF111112).copy(alpha = 0.55f)
+        Color(0xFF262626)
     }
     val shape = RoundedCornerShape(AndyRadius.Pill)
     Box(
         modifier
-            .height(6.dp)
+            .height(4.dp)
             .fillMaxWidth()
             .clip(shape)
             .background(trackColor),
@@ -873,20 +845,17 @@ fun chatComposerDrawerItems(
 fun ChatComposerFrame(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(AndySpace.Space3),
+    contentPadding: PaddingValues = PaddingValues(14.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = AndyShape.Chat
     val tokens = andyTokens()
+    val outline = if (highlighted) tokens.accent else PaneDividerTint
     Box(
         modifier
-            .shadow(
-                elevation = if (highlighted) 4.dp else 2.dp,
-                shape = shape,
-                clip = false,
-            )
             .clip(shape)
-            .background(AndyColors.SurfacePopover, shape),
+            .background(AndyColors.SurfaceRaised, shape)
+            .border(if (highlighted) 2.dp else 1.dp, outline, shape),
     ) {
         Column(
             Modifier
@@ -895,13 +864,6 @@ fun ChatComposerFrame(
             verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
             content = content,
         )
-        if (highlighted) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .border(2.dp, tokens.accent, shape),
-            )
-        }
     }
 }
 
@@ -921,14 +883,14 @@ fun ComposerChip(
     val contentColor = when {
         !enabled -> AndyColors.TextDisabled
         selected -> TextSecondary
-        else -> TextSecondary.copy(alpha = 0.70f)
+        else -> AndyColors.TextTertiary
     }
     val container = when {
         !showBackground -> Color.Transparent
         selected -> tokens.palette.surfaceHover
         else -> Color.Transparent
     }
-    val chipRadius = maxOf(AndyRadius.Interactive.value, AndyRadius.Chat.value - AndySpace.Space3.value).dp
+    val chipRadius = AndyRadius.Interactive
     Row(
         modifier
             .height(AndyLayout.ControlHeightSm)
@@ -936,7 +898,7 @@ fun ComposerChip(
             .background(container, RoundedCornerShape(chipRadius))
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = AndySpace.Space2),
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -946,13 +908,13 @@ fun ComposerChip(
             color = contentColor,
             fontFamily = DisplayFont,
             fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (showChevron) {
-            LucideIcon(Lucide.ChevronDown, contentColor.copy(alpha = 0.55f), Modifier.size(12.dp))
+            LucideIcon(Lucide.ChevronDown, contentColor.copy(alpha = 0.7f), Modifier.size(12.dp))
         }
     }
 }
@@ -966,19 +928,19 @@ fun ComposerToolbarRow(
     Row(
         modifier
             .fillMaxWidth()
-            .padding(top = AndySpace.Space1),
+            .padding(top = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
     ) {
         Row(
             Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             content = leading,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AndySpace.Space3),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             content = trailing,
         )
     }
@@ -999,7 +961,7 @@ fun ComposerPlaceholderHint(
     ) {
         Text(
             text,
-            color = if (highlighted) tokens.accent else AndyColors.TextDisabled,
+            color = if (highlighted) tokens.accent else AndyColors.TextTertiary,
             fontFamily = DisplayFont,
             fontSize = 14.sp,
             lineHeight = 20.sp,

@@ -39,13 +39,13 @@ fun ChoicePill(
 ) {
     val tokens = andyTokens()
     val filled = selected || menu
-    val shape = RoundedCornerShape(6.dp)
+    val shape = AndyShape.Interactive
     Box(
         modifier
             .height(AndyLayout.ControlHeightSm)
             .background(
                 when {
-                    filled && selected -> AndyColors.SurfaceRaised
+                    selected -> AndyColors.SurfaceSelected
                     filled -> tokens.neutralFill
                     else -> Color.Transparent
                 },
@@ -53,16 +53,16 @@ fun ChoicePill(
             )
             .clickable(onClick = onClick)
             .semantics { this.contentDescription = contentDescription }
-            .padding(horizontal = AndySpace.Space3),
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
             if (menu) "$label ▾" else label,
             color = if (selected || menu) TextPrimary else TextSecondary,
             fontFamily = DisplayFont,
-            fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

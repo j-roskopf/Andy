@@ -295,7 +295,7 @@ private fun SideChatStarter(
                         chromeStyle = FieldChromeStyle.Borderless,
                         visualTransformation = composerHighlight,
                         onTextLayout = { draftLayout = it },
-                        placeholder = { ComposerPlaceholderHint("Ask me anything…") },
+                        placeholder = { ComposerPlaceholderHint("Ask anything...") },
                     )
                 }
             },

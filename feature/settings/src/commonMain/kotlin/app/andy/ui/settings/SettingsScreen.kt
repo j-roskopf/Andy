@@ -589,55 +589,32 @@ private fun AppearancePanel(
     workspace: WorkspaceState,
     update: ((WorkspaceState) -> WorkspaceState) -> Unit,
 ) {
-    val selectedTint = AndyTint.fromId(workspace.tintId)
     val selectedSurface = AndySurfaceMode.fromId(workspace.surfaceModeId)
+    val darkSelected = !selectedSurface.isLight
     SettingsGroup(
-        title = "Accent",
-        description = "Punctuation for selection, links, and status. Surfaces stay neutral.",
-        ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AndyTint.entries.forEach { tint ->
-                val selected = tint == selectedTint
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(tint.color, CircleShape)
-                        .border(if (selected) 3.dp else 1.dp, if (selected) AndyColors.Neutral100 else PaneDividerTint, CircleShape)
-                        .selectable(
-                            selected = selected,
-                            onClick = { update { it.copy(tintId = tint.id) } },
-                            role = Role.RadioButton,
-                        )
-                        .semantics { contentDescription = "${tint.label} tint" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (selected) {
-                        Box(Modifier.size(8.dp).background(AndyColors.Neutral900, CircleShape))
-                    }
-                }
-            }
-        }
-        Text("Selected: ${selectedTint.label}", color = TextSecondary, fontSize = 12.sp, fontFamily = MonoFont)
-    }
-    SettingsGroup(
-        title = "Background",
-        description = "Tinted washes chrome with the accent hue. Light and dark use the supplied neutral token family.",
-        ) {
+        title = "Theme",
+        description = "Andy palette: true black and slate dark, zinc-25 light, hairline borders, single blue action accent.",
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AndySurfaceMode.entries.forEach { mode ->
-                ChoicePill(
-                    label = mode.label,
-                    selected = mode == selectedSurface,
-                    contentDescription = "${mode.label} background",
-                    onClick = { update { it.copy(surfaceModeId = mode.id) } },
-                )
-            }
+            ChoicePill(
+                label = "Dark",
+                selected = darkSelected,
+                contentDescription = "Dark theme",
+                onClick = { update { it.copy(surfaceModeId = AndySurfaceMode.PitchBlack.id) } },
+            )
+            ChoicePill(
+                label = "Light",
+                selected = selectedSurface == AndySurfaceMode.Light,
+                contentDescription = "Light theme",
+                onClick = { update { it.copy(surfaceModeId = AndySurfaceMode.Light.id) } },
+            )
         }
+        Text(
+            "Active: Andy ${if (selectedSurface == AndySurfaceMode.Light) "Light" else "Dark"}",
+            color = TextSecondary,
+            fontSize = 12.sp,
+            fontFamily = MonoFont,
+        )
     }
     NewChatBackgroundSettings(workspace, update)
     SettingsGroup(
@@ -668,7 +645,7 @@ private fun AppearancePanel(
     TerminalAppearancePanel(workspace, update)
     SettingsGroup(
         title = "Design system",
-        description = "Live preview of Airtable-aligned Andy components.",
+        description = "Live preview of Andy components.",
     ) {
         ComponentGallery()
     }

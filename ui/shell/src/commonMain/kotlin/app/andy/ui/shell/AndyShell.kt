@@ -450,12 +450,17 @@ internal fun AndyShell(
                 var bottomDockPaneHeight by remember(state.workspaceState.bottomDockPaneHeight) {
                     mutableStateOf(state.workspaceState.bottomDockPaneHeight)
                 }
+                val fullBleedWorkspace = state.destination == AndyDestination.Agents ||
+                    state.destination == AndyDestination.Actions
                 Column(
                     Modifier
                         .fillMaxSize()
                         .background(AndyColors.ContentBg)
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(
+                            horizontal = if (fullBleedWorkspace) 0.dp else 20.dp,
+                            vertical = if (fullBleedWorkspace) 0.dp else 16.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(if (fullBleedWorkspace) 0.dp else 10.dp),
                 ) {
                 val showSideChat = state.destination.showsSideChat
                 val rightDock = state.docks.right.forDisplay(showSideChat)

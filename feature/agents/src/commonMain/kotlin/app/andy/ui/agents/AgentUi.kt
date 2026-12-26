@@ -9,11 +9,14 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -28,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,6 +55,8 @@ import app.andy.model.AgentStatus
 import app.andy.model.AgentTask
 import app.andy.ui.components.Avatar
 import app.andy.ui.components.AvatarSize
+import app.andy.ui.components.Lucide
+import app.andy.ui.components.LucideIcon
 import app.andy.ui.components.StatusDotVariant
 import app.andy.ui.components.StatusDot as ComponentStatusDot
 import app.andy.ui.components.ThinkingOrb
@@ -251,30 +257,30 @@ fun ChatInboxSectionLabel(
     modifier: Modifier = Modifier,
 ) {
     Text(
-        label.uppercase(),
-        color = TextSecondary.copy(alpha = 0.72f),
-        fontFamily = MonoFont,
-        fontWeight = FontWeight.Bold,
-        fontSize = 10.sp,
-        modifier = modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp),
+        label,
+        color = TextSecondary,
+        fontFamily = DisplayFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        modifier = modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp),
     )
 }
 
+/**
+ * Compact two-line thread row: thread title with the age slot on the right, then the
+ * provider icon and name (plus branch when the chat owns a worktree). On hover the age slot
+ * swaps for [endOverlay], so hover actions never paint over the title or timestamp.
+ */
 @Composable
 fun ChatSessionSidebarRow(
     task: AgentTask,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showAgentIcon: Boolean = true,
-    showRelativeAge: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") showAgentIcon: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") showRelativeAge: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
-    /**
-     * Drawn over the trailing edge of the title/age without taking layout width.
-     * Receives the row's hovered state so callers can swap idle/hover chrome
-     * without a second hoverable (which would fight this row's background).
-     * Suppressed while the session is working so the activity indicator stays clear.
-     */
+    /** Rendered in the age slot while hovered so it replaces rather than overlaps the age. */
     endOverlay: (@Composable (hovered: Boolean) -> Unit)? = null,
 ) {
     val working = isSessionWorking(task) || isChatLaunching(task) || isChatRelaunching(task)
@@ -291,14 +297,12 @@ fun ChatSessionSidebarRow(
     }
     // Relative ages are minute-granular; tick so "now" advances without waiting on task updates.
     var nowMillis by remember(task.id) { mutableStateOf(currentTimeMillis()) }
-    LaunchedEffect(showRelativeAge, task.id) {
-        if (!showRelativeAge) return@LaunchedEffect
+    LaunchedEffect(task.id) {
         while (true) {
             nowMillis = currentTimeMillis()
             delay(30_000)
         }
     }
-    val contentPaddingVertical = if (showRelativeAge) 7.dp else 5.dp
     Box(
         modifier
             .fillMaxWidth()
@@ -314,84 +318,106 @@ fun ChatSessionSidebarRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = contentPaddingVertical),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (showAgentIcon) {
-                Avatar(
-                    size = AvatarSize.Xsm,
-                    name = task.agent.label,
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Image(
-                        painter = painterResource(agentIconResource(task.agent)),
-                        contentDescription = task.agent.label,
-                        modifier = Modifier.fillMaxSize(),
+                    // Marked in every rail, not just the Agents Temporary section — a project
+                    // chat list shows temporary chats inline, and closing one is unrecoverable.
+                    if (task.temporary) {
+                        Text(
+                            "temp",
+                            color = Yellow,
+                            fontFamily = DisplayFont,
+                            fontSize = 9.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Text(
+                        prompt,
+                        color = if (selected || task.unread) TextPrimary else TextPrimary.copy(alpha = 0.86f),
+                        fontFamily = DisplayFont,
+                        fontWeight = if (selected || task.unread) FontWeight.Medium else FontWeight.Normal,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    // Fixed-width action/timestamp slot keeps the title from shifting on hover.
+                    Box(
+                        Modifier.width(32.dp).height(20.dp),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        when {
+                            working -> ProjectActivityIndicator(12.dp)
+                            hovered && endOverlay != null -> endOverlay(true)
+                            else -> Text(
+                                formatChatAge(task.lastActivityMillis(), nowMillis),
+                                color = AndyColors.TextTertiary,
+                                fontFamily = DisplayFont,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 1,
+                                softWrap = false,
+                                textAlign = TextAlign.End,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AgentPillIcon(task.agent, Modifier.size(12.dp))
+                    Text(
+                        task.agent.label,
+                        color = AndyColors.TextTertiary,
+                        fontFamily = DisplayFont,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        maxLines = 1,
+                    )
+                    val branch = task.branchName?.takeIf { it.isNotBlank() }
+                    if (branch != null) {
+                        Text(
+                            "·",
+                            color = AndyColors.TextTertiary,
+                            fontFamily = DisplayFont,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                        )
+                        LucideIcon(
+                            Lucide.GitBranch,
+                            AndyColors.TextTertiary,
+                            Modifier.size(11.dp),
+                        )
+                        Text(
+                            branch,
+                            color = AndyColors.TextTertiary,
+                            fontFamily = DisplayFont,
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
-            // Marked in every rail, not just the Agents Temporary section — a project chat list
-            // shows temporary chats inline, and closing one is unrecoverable.
-            if (task.temporary) {
-                Text(
-                    "temp",
-                    color = Yellow,
-                    fontFamily = MonoFont,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-            Text(
-                prompt,
-                color = when {
-                    selected || task.unread -> TextPrimary
-                    else -> TextSecondary
-                },
-                fontFamily = DisplayFont,
-                fontWeight = when {
-                    task.unread && !selected -> FontWeight.Medium
-                    selected -> FontWeight.Medium
-                    else -> FontWeight.Normal
-                },
-                fontSize = 13.sp,
-                lineHeight = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (showRelativeAge) {
-                Text(
-                    formatChatAge(task.lastActivityMillis(), nowMillis),
-                    color = TextSecondary.copy(alpha = 0.76f),
-                    fontFamily = DisplayFont,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                )
-            }
-            when {
-                working -> ProjectActivityIndicator(12.dp)
-                trailing != null -> trailing()
-            }
+            if (trailing != null && !working) trailing()
             if (task.unread && !selected) {
                 UnreadDot()
-            }
-        }
-        if (endOverlay != null && !working) {
-            // matchParentSize so overlay chrome cannot widen/tall-en the row on hover.
-            Box(Modifier.matchParentSize()) {
-                val endPad = if (task.unread && !selected) {
-                    // Keep the unread dot clear: row end pad + gap + dot.
-                    10.dp + 8.dp + 6.dp
-                } else {
-                    10.dp
-                }
-                Box(
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = endPad),
-                ) {
-                    endOverlay(hovered)
-                }
             }
         }
     }

@@ -38,17 +38,21 @@ import app.andy.domain.excludingTemporary
 import app.andy.domain.onlyTemporary
 import app.andy.domain.temporaryChatOrder
 import app.andy.domain.temporaryChatNeedsDiscardConfirm
-import app.andy.ui.components.Button
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
 import app.andy.ui.components.ConfirmationDialog
+import app.andy.ui.components.IconButton
+import app.andy.ui.components.Lucide
+import app.andy.ui.components.LucideIcon
 import app.andy.ui.components.PendingConfirmation
 import app.andy.ui.components.StatusTag
 import app.andy.ui.components.TabBar
 import app.andy.ui.components.TabListSize
 import app.andy.ui.components.TextField
+import app.andy.ui.components.Tooltip
 import app.andy.ui.components.WorkspaceEmptyCanvas
 import app.andy.ui.components.WorkspaceRailHeader
 import app.andy.ui.components.WorkspaceSplit
-import app.andy.ui.components.primaryButtonColors
 import app.andy.ui.components.RetainedDestination
 import app.andy.ui.theme.Green
 import app.andy.ui.theme.MonoFont
@@ -63,7 +67,7 @@ private enum class AgentsInboxTab(val label: String) {
     All("All"),
     Live("Live"),
     Archived("Archived"),
-    UnscopedArtifacts("Unscoped artifacts"),
+    UnscopedArtifacts("Artifacts"),
 }
 
 @Composable
@@ -225,18 +229,23 @@ private fun AgentCommandCenter(
     }
 
     WorkspaceSplit(
-        sidebarWidth = 236.dp,
+        sidebarWidth = 280.dp,
         sidebar = {
             WorkspaceRailHeader(
-                title = "Agents",
+                title = "Threads",
                 subtitle = when {
                     activeTasks.isNotEmpty() -> "${activeTasks.size} running"
                     statuses.isNotEmpty() -> "${statuses.count { it.ready }} of ${statuses.size} ready"
-                    else -> null
+                    else -> "All agents"
                 },
                 actions = {
-                    Button(onClick = { composing = true; showUnscopedArtifacts = false }, colors = primaryButtonColors()) {
-                        Text("New", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Tooltip("New thread") {
+                        IconButton(
+                            onClick = { composing = true; showUnscopedArtifacts = false },
+                            contentDescription = "New thread",
+                        ) {
+                            LucideIcon(Lucide.SquarePen, TextSecondary, Modifier.size(16.dp))
+                        }
                     }
                 },
             )
@@ -245,7 +254,12 @@ private fun AgentCommandCenter(
                 { query = it },
                 Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Search", color = TextSecondary, fontFamily = MonoFont) },
+                textStyle = androidx.compose.material3.LocalTextStyle.current.copy(
+                    color = TextPrimary,
+                    fontFamily = app.andy.ui.theme.DisplayFont,
+                    fontSize = 13.sp,
+                ),
+                placeholder = { Text("Search threads", color = app.andy.ui.theme.AndyColors.TextTertiary, fontSize = 13.sp) },
             )
             TabBar(
                 tabs = AgentsInboxTab.entries,

@@ -691,7 +691,6 @@ fun AgentTranscript(
                     .fillMaxSize()
                     .testTag("transcript-list")
                     .graphicsLayer { alpha = if (scrollInitialized) 1f else 0f }
-                    .padding(end = 8.dp)
                     .pointerInput(taskId) {
                         awaitPointerEventScope {
                             while (true) {
@@ -710,14 +709,14 @@ fun AgentTranscript(
                         }
                     },
                 contentPadding = PaddingValues(
-                    start = 18.dp,
-                    top = 16.dp,
-                    end = 18.dp,
+                    start = 24.dp,
+                    top = 20.dp,
+                    end = 24.dp,
                     // When the sticky decision card is up, reserve its measured height (includes
                     // its own bottom inset). Otherwise keep the usual list end padding.
-                    bottom = if (pendingPinned) pendingHeightDp.coerceAtLeast(14.dp) else 14.dp,
+                    bottom = if (pendingPinned) pendingHeightDp.coerceAtLeast(18.dp) else 18.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 // Chronological: oldest at top, live edge (thinking) at the bottom.
                 // Decision/permission UI is pinned outside this list — see overlay below.
@@ -1779,8 +1778,7 @@ private fun ChatUserText(
         color = TextPrimary,
         fontFamily = DisplayFont,
         fontSize = 14.sp,
-        lineHeight = 18.sp,
-        modifier = Modifier.fillMaxWidth(),
+        lineHeight = 22.sp,
     )
 }
 

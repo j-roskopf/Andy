@@ -29,11 +29,11 @@ import app.andy.ui.theme.AndyMotion
 import app.andy.ui.theme.AndyRadius
 import app.andy.ui.theme.andyTokens
 
-private val SwitchWidth = 40.dp
-private val SwitchHeight = 24.dp
-private val SwitchThumbOff = 16.dp
-private val SwitchThumbOn = 20.dp
-private val SwitchInset = 4.dp
+private val SwitchWidth = 32.dp
+private val SwitchHeight = 18.dp
+private val SwitchThumbOff = 14.dp
+private val SwitchThumbOn = 14.dp
+private val SwitchInset = 2.dp
 private val CheckboxSize = 16.dp
 private val CheckboxCorner = 4.dp
 
@@ -55,9 +55,9 @@ fun AndySwitch(
     val trackColor by animateColorAsState(
         targetValue = when {
             !enabled && checked -> tokens.accent.copy(alpha = 0.38f)
-            !enabled -> tokens.skeleton.copy(alpha = 0.55f)
+            !enabled -> AndyColors.BorderEmphasized.copy(alpha = 0.55f)
             checked -> tokens.accent
-            else -> tokens.skeleton
+            else -> AndyColors.BorderEmphasized
         },
         animationSpec = AndyMotion.standardTween(AndyMotion.StandardMs),
         label = "andy-switch-track",
@@ -98,7 +98,13 @@ fun AndySwitch(
                     .offset(x = SwitchInset + travel * fraction + (SwitchThumbOn - thumbSize) / 2)
                     .size(thumbSize)
                     .clip(CircleShape)
-                    .background(if (enabled) Color.White else Color.White.copy(alpha = 0.72f)),
+                    .background(
+                        when {
+                            !enabled -> Color.White.copy(alpha = 0.62f)
+                            checked -> Color.White
+                            else -> AndyColors.TextTertiary
+                        },
+                    ),
             )
         }
     }

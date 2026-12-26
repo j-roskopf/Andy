@@ -23,21 +23,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Andy design system — Airtable-aligned product UI (Compose M3 + app tokens).
+ * Andy design system — a compact, high-contrast workspace theme.
  *
- * Visual source: Airtable's editorial light system and its dark surface counterpart.
+ * Visual language: near-black / warm-off-white surfaces, hairline borders,
+ * compact 8dp controls, system sans + monospace metadata, and single blue action accent.
  *
- * **Shape:** element 6dp · container 12dp · chat/composer 10dp · pill 999dp.
- *
- * **Color:** paper `#FFFFFF` / void `#08090A`, elevated bone `#E5E5E6` / graphite `#23252A`.
- *
- * **Typography:** modest system sans weights; mono remains reserved for paths/commands.
+ * Shape scale: tag 4dp · control 8dp · card/menu 12dp · composer/message 16dp · pill 999dp.
+ * Color scale: canvas `#000000` / `#FCFCFC`, surface `#0D0D0D` / `#FFFFFF`,
+ * sidebar `#000000` / `#FAFAFA`, action blue `#346BF1` / `#1B4ED8`.
  *
  * Tokens flow: [AndySemanticTokens] → CompositionLocal → atoms → molecules → screens.
  */
 enum class AndyTint(val id: String, val label: String, val color: Color) {
-    // Keep the persisted id for existing workspaces and preserve the established default tint.
-    Default("andy-blue", "Airtable blue", Color(0xFF1B61C9)),
+    // Keep persisted ids and the legacy enum for existing workspaces. Andy uses one fixed
+    // action blue; the selected tint is retained in storage but no longer repaints surfaces.
+    Default("andy-blue", "Andy blue", Color(0xFF346BF1)),
     Sky("sky", "Sky", Color(0xFF38BDF8)),
     Azure("azure", "Azure", Color(0xFF3B82F6)),
     Indigo("indigo", "Indigo", Color(0xFF6366F1)),
@@ -65,11 +65,12 @@ enum class AndyTint(val id: String, val label: String, val color: Color) {
 
 /**
  * Background treatment independent of accent tint.
- * Tinted washes surfaces with the selected accent hue.
- * Dark and light use the supplied neutral token family.
+ *
+ * The dark theme uses a true-black canvas and the light theme uses a zinc-25 canvas. The legacy `Tinted`
+ * value remains a persisted alias that now resolves to the dark palette.
  */
 enum class AndySurfaceMode(val id: String, val label: String) {
-    Tinted("tinted", "Tinted"),
+    Tinted("tinted", "Dark"),
     PitchBlack("pitch-black", "Dark"),
     Light("light", "Light");
 
@@ -80,65 +81,50 @@ enum class AndySurfaceMode(val id: String, val label: String) {
     }
 }
 
-/** Named color tokens supplied for the Andy light and dark visual systems. */
+/** Named color roles for the Andy palettes. */
 object AndyPalette {
-    val Background = Color(0xFF181818)
-    val Tertiary = Color(0xFF1F1F1F)
-    val Surface = Color(0xFF2B2B2B)
+    // Dark palette roles
+    val Background = Color(0xFF000000)
+    val Tertiary = Color(0xFF0A0A0A)
+    val Surface = Color(0xFF111111)
+    val Card = Color(0xFF0D0D0D)
+    val Message = Color(0xFF141414)
 
+    // Legacy aliases kept for call sites outside the theme module.
     val Void = Background
     val Carbon = Tertiary
     val Obsidian = Background
     val Graphite = Surface
-    val Smoke = Color(0xFF383B3F)
-    val Ash = Color(0xFF62666D)
-    val Fog = Color(0xFF8A8F98)
-    val Mist = Color(0xFFD0D6E0)
-    val Bone = Color(0xFFE5E5E6)
-    val Paper = Color(0xFFFFFFFF)
-    val AcidLime = Color(0xFFE4F222)
-    val PulseGreen = Color(0xFF27A644)
-    val CoralRed = Color(0xFFEB5757)
-    val SignalTeal = Color(0xFF02B8CC)
-    val IrisViolet = Color(0xFF6366F1)
-    val Lavender = Color(0xFF8B5CF6)
-}
+    val Smoke = Color(0xFF191919)
+    val Ash = Color(0xFF525252)
+    val Fog = Color(0xFF818181)
+    val Mist = Color(0xFFA3A3A3)
+    val Bone = Color(0xFFE4E4E7)
+    val Paper = Color(0xFFF5F5F5)
 
-private data class HslColor(val hue: Float, val saturation: Float, val lightness: Float)
+    // Light palette roles
+    val LightCanvas = Color(0xFFFCFCFC)
+    val LightSidebar = Color(0xFFFAFAFA)
+    val LightBorder = Color(0xFFE4E4E7)
+    val LightInput = Color(0xFFD4D4D8)
+    val LightText = Color(0xFF27272A)
+    val LightMuted = Color(0xFF71717B)
+    val LightMessage = Color(0xFFF4F4F5)
 
-private fun Color.toHsl(): HslColor {
-    val maximum = maxOf(red, green, blue)
-    val minimum = minOf(red, green, blue)
-    val delta = maximum - minimum
-    val lightness = (maximum + minimum) / 2f
-    if (delta == 0f) return HslColor(0f, 0f, lightness)
-    val saturation = delta / (1f - kotlin.math.abs(2f * lightness - 1f))
-    val hue = when (maximum) {
-        red -> 60f * (((green - blue) / delta) % 6f)
-        green -> 60f * (((blue - red) / delta) + 2f)
-        else -> 60f * (((red - green) / delta) + 4f)
-    }.let { if (it < 0f) it + 360f else it }
-    return HslColor(hue, saturation, lightness)
-}
-
-private fun hslColor(hue: Float, saturation: Float, lightness: Float): Color {
-    val normalizedHue = ((hue % 360f) + 360f) % 360f
-    val chroma = (1f - kotlin.math.abs(2f * lightness - 1f)) * saturation
-    val secondary = chroma * (1f - kotlin.math.abs((normalizedHue / 60f) % 2f - 1f))
-    val (red, green, blue) = when {
-        normalizedHue < 60f -> Triple(chroma, secondary, 0f)
-        normalizedHue < 120f -> Triple(secondary, chroma, 0f)
-        normalizedHue < 180f -> Triple(0f, chroma, secondary)
-        normalizedHue < 240f -> Triple(0f, secondary, chroma)
-        normalizedHue < 300f -> Triple(secondary, 0f, chroma)
-        else -> Triple(chroma, 0f, secondary)
-    }
-    val match = lightness - chroma / 2f
-    return Color(
-        (red + match).coerceIn(0f, 1f),
-        (green + match).coerceIn(0f, 1f),
-        (blue + match).coerceIn(0f, 1f),
-    )
+    // Action / status
+    val ActionBlue = Color(0xFF346BF1)
+    val ActionBlueLight = Color(0xFF1B4ED8)
+    val ActionBlueHover = Color(0xFF3061D9)
+    val PulseGreen = Color(0xFF10B981)
+    val GreenForeground = Color(0xFF34D399)
+    val CoralRed = Color(0xFFFB414A)
+    val RedForeground = Color(0xFFFF6467)
+    val Amber = Color(0xFFFBBF24)
+    val AmberLight = Color(0xFFD97706)
+    val AcidLime = Amber
+    val SignalTeal = Color(0xFF38BDF8)
+    val IrisViolet = Color(0xFF818CF8)
+    val Lavender = Color(0xFFA78BFA)
 }
 
 data class AndyTonalPalette(
@@ -162,9 +148,9 @@ data class AndyTonalPalette(
     val surfaceHover: Color,
     val surfaceSelected: Color,
     val surfaceRaised: Color,
-    /** Popover / chat composer — elevated surface token. */
+    /** Popover / card surface. */
     val surfacePopover: Color,
-    /** Input and emphasized chrome — strong border token. */
+    /** Input and emphasized chrome border. */
     val borderEmphasized: Color,
     val textPrimary: Color,
     val textSecondary: Color,
@@ -178,117 +164,72 @@ data class AndyTonalPalette(
     companion object {
         fun from(tint: Color, surfaceMode: AndySurfaceMode): AndyTonalPalette = when (surfaceMode) {
             AndySurfaceMode.Light -> light()
-            AndySurfaceMode.PitchBlack -> dark()
-            AndySurfaceMode.Tinted -> tinted(tint)
+            AndySurfaceMode.PitchBlack, AndySurfaceMode.Tinted -> dark()
         }
 
-        /**
-         * Accent-washed surfaces for the existing Tinted mode. Hue and saturation come from
-         * the selected tint while the tonal hierarchy stays quiet.
-         */
-        fun tinted(tint: Color): AndyTonalPalette {
-            val hsl = tint.toHsl()
-            val surfaceSaturation = hsl.saturation.coerceIn(0.10f, 0.28f)
-            fun surface(lightness: Float, saturation: Float = surfaceSaturation) =
-                hslColor(hsl.hue, saturation.coerceAtMost(surfaceSaturation), lightness)
-            val window = surface(0.040f, 0.22f)
-            val content = surface(0.040f, 0.24f)
-            val pane = surface(0.060f, 0.20f)
-            val sidebar = surface(0.068f, 0.18f)
-            val raised = surface(0.095f, 0.16f)
-            val hover = surface(0.105f, 0.14f)
-            val selected = surface(0.125f, 0.12f)
-            val border = hslColor(hsl.hue + 180f, 0.10f, 0.62f).copy(alpha = 0.10f)
-            return AndyTonalPalette(
-                neutral100 = Color.White.copy(alpha = 0.92f),
-                neutral200 = Color.White.copy(alpha = 0.92f),
-                neutral300 = Color.White.copy(alpha = 0.68f),
-                neutral400 = Color.White.copy(alpha = 0.44f),
-                neutral500 = Color.White.copy(alpha = 0.26f),
-                neutral600 = hover,
-                neutral700 = raised,
-                neutral750 = sidebar,
-                neutral800 = pane,
-                neutral850 = content,
-                neutral900 = window,
-                border = border,
-                borderMedium = border.copy(alpha = 0.10f),
-                windowBg = window,
-                sidebarBg = sidebar,
-                paneBg = pane,
-                contentBg = content,
-                surfaceHover = hover,
-                surfaceSelected = selected,
-                surfaceRaised = raised,
-                surfacePopover = surface(0.110f, 0.14f),
-                borderEmphasized = Color(0xFF494D53),
-                textPrimary = Color.White.copy(alpha = 0.92f),
-                textSecondary = Color.White.copy(alpha = 0.68f),
-                textTertiary = Color.White.copy(alpha = 0.44f),
-                textDisabled = Color.White.copy(alpha = 0.26f),
-            )
-        }
+        /** Legacy alias: surfaces are no longer washed with accent hues. */
+        @Suppress("UNUSED_PARAMETER")
+        fun tinted(tint: Color): AndyTonalPalette = dark()
 
-        /** Dark palette — void window, carbon rail, obsidian content, graphite chat chrome. */
+        /** Dark theme — true-black canvas/sidebar, lifted charcoal surfaces, 8% hairline borders. */
         fun dark() = AndyTonalPalette(
-            neutral100 = AndyPalette.Paper,
-            neutral200 = AndyPalette.Bone,
-            neutral300 = AndyPalette.Mist,
-            neutral400 = AndyPalette.Fog,
-            neutral500 = AndyPalette.Ash,
-            neutral600 = AndyPalette.Smoke,
-            neutral700 = AndyPalette.Graphite,
-            neutral750 = AndyPalette.Graphite,
-            neutral800 = AndyPalette.Obsidian,
-            neutral850 = AndyPalette.Carbon,
-            neutral900 = AndyPalette.Void,
-            border = AndyPalette.Smoke,
-            // Quiet hairlines for pane/rail dividers; inputs keep borderEmphasized.
-            borderMedium = AndyPalette.Ash.copy(alpha = 0.20f),
-            windowBg = AndyPalette.Void,
-            sidebarBg = AndyPalette.Carbon,
-            paneBg = AndyPalette.Obsidian,
-            contentBg = AndyPalette.Obsidian,
-            surfaceHover = AndyPalette.Graphite,
-            surfaceSelected = AndyPalette.Smoke,
-            surfaceRaised = AndyPalette.Graphite,
-            surfacePopover = AndyPalette.Graphite,
-            borderEmphasized = AndyPalette.Ash,
-            textPrimary = AndyPalette.Paper,
-            textSecondary = AndyPalette.Mist,
-            textTertiary = AndyPalette.Fog,
-            textDisabled = AndyPalette.Ash,
+            neutral100 = Color(0xFFF5F5F5),
+            neutral200 = Color(0xFFE5E5E5),
+            neutral300 = Color(0xFFA3A3A3),
+            neutral400 = Color(0xFF818181),
+            neutral500 = Color(0xFF525252),
+            neutral600 = Color(0xFF262626),
+            neutral700 = Color(0xFF1A1B1B),
+            // User message bubble / selected nav surface.
+            neutral750 = Color(0xFF141414),
+            neutral800 = Color(0xFF111111),
+            neutral850 = Color(0xFF0A0A0A),
+            neutral900 = Color(0xFF000000),
+            border = Color(0x14FFFFFF),
+            borderMedium = Color(0x14FFFFFF),
+            windowBg = Color(0xFF000000),
+            sidebarBg = Color(0xFF000000),
+            paneBg = Color(0xFF000000),
+            contentBg = Color(0xFF000000),
+            surfaceHover = Color(0xFF131313),
+            surfaceSelected = Color(0xFF1A1B1B),
+            surfaceRaised = Color(0xFF111111),
+            surfacePopover = Color(0xFF0D0D0D),
+            borderEmphasized = Color(0xFF2A2A2A),
+            textPrimary = Color(0xFFF5F5F5),
+            textSecondary = Color(0xFFA3A3A3),
+            textTertiary = Color(0xFF818181),
+            textDisabled = Color(0xFF525252),
         )
 
-        /** Light palette — paper canvas with bone and mist surfaces. */
+        /** Light theme — zinc-25 canvas, zinc-50 sidebar, white cards, zinc hairlines. */
         fun light() = AndyTonalPalette(
-            neutral100 = AndyPalette.Void,
-            neutral200 = AndyPalette.Carbon,
-            neutral300 = AndyPalette.Obsidian,
-            neutral400 = AndyPalette.Graphite,
-            neutral500 = AndyPalette.Smoke,
-            neutral600 = AndyPalette.Ash,
-            neutral700 = AndyPalette.Paper,
-            neutral750 = AndyPalette.Bone,
-            neutral800 = AndyPalette.Paper,
-            neutral850 = AndyPalette.Paper,
-            neutral900 = AndyPalette.Paper,
-            border = AndyPalette.Smoke,
-            // Quiet hairlines for pane/rail dividers; inputs keep borderEmphasized.
-            borderMedium = AndyPalette.Smoke.copy(alpha = 0.12f),
-            windowBg = AndyPalette.Paper,
-            sidebarBg = AndyPalette.Bone,
-            paneBg = AndyPalette.Paper,
-            contentBg = AndyPalette.Paper,
-            surfaceHover = AndyPalette.Bone,
-            surfaceSelected = AndyPalette.Mist,
-            surfaceRaised = AndyPalette.Paper,
-            surfacePopover = AndyPalette.Paper,
-            borderEmphasized = AndyPalette.Ash,
-            textPrimary = AndyPalette.Void,
-            textSecondary = AndyPalette.Obsidian,
-            textTertiary = AndyPalette.Smoke,
-            textDisabled = AndyPalette.Ash,
+            neutral100 = Color(0xFF18181B),
+            neutral200 = Color(0xFF27272A),
+            neutral300 = Color(0xFF3F3F46),
+            neutral400 = Color(0xFF52525B),
+            neutral500 = Color(0xFF71717B),
+            neutral600 = Color(0xFFA1A1AA),
+            neutral700 = Color(0xFFF4F4F5),
+            neutral750 = Color(0xFFF4F4F5),
+            neutral800 = Color(0xFFFFFFFF),
+            neutral850 = Color(0xFFFAFAFA),
+            neutral900 = Color(0xFFFCFCFC),
+            border = Color(0xFFE4E4E7),
+            borderMedium = Color(0xFFE4E4E7),
+            windowBg = Color(0xFFFCFCFC),
+            sidebarBg = Color(0xFFFAFAFA),
+            paneBg = Color(0xFFFCFCFC),
+            contentBg = Color(0xFFFCFCFC),
+            surfaceHover = Color(0xFFF4F4F5),
+            surfaceSelected = Color(0xFFFFFFFF),
+            surfaceRaised = Color(0xFFFFFFFF),
+            surfacePopover = Color(0xFFFFFFFF),
+            borderEmphasized = Color(0xFFD4D4D8),
+            textPrimary = Color(0xFF27272A),
+            textSecondary = Color(0xFF52525B),
+            textTertiary = Color(0xFF71717B),
+            textDisabled = Color(0xFFA1A1AA),
         )
     }
 }
@@ -325,31 +266,31 @@ data class AndySemanticTokens(
     companion object {
         fun from(colors: AndyColorsState): AndySemanticTokens {
             val isLight = colors.isLight
-            val accent = when {
-                !isLight && colors.selectedTint == AndyTint.Default -> Color(0xFF458FFF)
-                else -> colors.selectedTint.color
-            }
-            val accentMuted = accent.copy(alpha = if (isLight) 0.12f else 0.20f)
+            val accent = if (isLight) AndyPalette.ActionBlueLight else AndyPalette.ActionBlue
+            val accentHover = if (isLight) Color(0xFF1846C4) else AndyPalette.ActionBlueHover
+            val accentMuted = accent.copy(alpha = if (isLight) 0.14f else 0.22f)
             val neutralFill = colors.tonalPalette.surfaceHover
-            val skeleton = colors.tonalPalette.surfaceHover
+            val success = if (isLight) Color(0xFF059669) else AndyPalette.GreenForeground
+            val warning = if (isLight) AndyPalette.AmberLight else AndyPalette.Amber
+            val error = if (isLight) Color(0xFFDC2626) else AndyPalette.CoralRed
             return AndySemanticTokens(
                 palette = colors.tonalPalette,
                 accent = accent,
-                accentHover = accent.copy(alpha = 0.88f),
-                accentPressed = accent.copy(alpha = 0.68f),
+                accentHover = accentHover,
+                accentPressed = if (isLight) Color(0xFF153DA8) else Color(0xFF2A56C4),
                 accentSubtle = accentMuted,
                 accentBorder = accent,
                 accentMuted = accentMuted,
                 neutralFill = neutralFill,
-                skeleton = skeleton,
-                onAccent = AndyPalette.Paper,
-                success = AndyPalette.PulseGreen,
-                successSoft = AndyPalette.PulseGreen,
-                successSubtle = AndyPalette.PulseGreen.copy(alpha = if (isLight) 0.20f else 0.24f),
-                warning = AndyPalette.AcidLime,
-                error = AndyPalette.CoralRed,
-                diffAddBg = AndyPalette.PulseGreen.copy(alpha = 0.10f),
-                diffRemoveBg = AndyPalette.CoralRed.copy(alpha = 0.10f),
+                skeleton = neutralFill,
+                onAccent = Color.White,
+                success = success,
+                successSoft = success,
+                successSubtle = success.copy(alpha = if (isLight) 0.12f else 0.16f),
+                warning = warning,
+                error = error,
+                diffAddBg = success.copy(alpha = 0.10f),
+                diffRemoveBg = error.copy(alpha = 0.10f),
                 isLight = isLight,
             )
         }
@@ -427,21 +368,23 @@ object AndyColors {
     val TextPrimaryToken get() = state.tonalPalette.textPrimary
     val TextSecondaryToken get() = state.tonalPalette.textSecondary
     val TextTertiary get() = state.tonalPalette.textTertiary
+    val TextTertiaryToken get() = state.tonalPalette.textTertiary
     val TextDisabled get() = state.tonalPalette.textDisabled
 
-    val Orange get() = state.selectedTint.color
-    val OrangeHover get() = state.selectedTint.color.copy(alpha = 0.88f)
-    val OrangePressed get() = state.selectedTint.color.copy(alpha = 0.68f)
-    val OrangeSubtle get() = state.selectedTint.color.copy(alpha = if (isLight) 0.12f else 0.16f)
-    val OrangeBorder get() = state.selectedTint.color.copy(alpha = if (isLight) 0.40f else 0.48f)
-    val Green = AndyPalette.PulseGreen
-    val GreenSoft = AndyPalette.PulseGreen
-    val GreenSubtle get() = AndyPalette.PulseGreen.copy(alpha = if (isLight) 0.20f else 0.24f)
-    val Blue get() = if (isLight) state.selectedTint.color else {
-        if (state.selectedTint == AndyTint.Default) Color(0xFF458FFF) else state.selectedTint.color
-    }
-    val Warning = AndyPalette.AcidLime
-    val Error = AndyPalette.CoralRed
+    private val accent get() = if (isLight) AndyPalette.ActionBlueLight else AndyPalette.ActionBlue
+
+    // Legacy action aliases now resolve to the single action blue.
+    val Orange get() = accent
+    val OrangeHover get() = if (isLight) Color(0xFF1846C4) else AndyPalette.ActionBlueHover
+    val OrangePressed get() = if (isLight) Color(0xFF153DA8) else Color(0xFF2A56C4)
+    val OrangeSubtle get() = accent.copy(alpha = if (isLight) 0.10f else 0.16f)
+    val OrangeBorder get() = accent.copy(alpha = if (isLight) 0.36f else 0.44f)
+    val Green get() = if (isLight) Color(0xFF059669) else AndyPalette.GreenForeground
+    val GreenSoft get() = Green
+    val GreenSubtle get() = Green.copy(alpha = if (isLight) 0.12f else 0.16f)
+    val Blue get() = accent
+    val Warning get() = if (isLight) AndyPalette.AmberLight else AndyPalette.Amber
+    val Error get() = if (isLight) Color(0xFFDC2626) else AndyPalette.CoralRed
 
     /** Full-row diff tinting — added/removed lines and diff-stat chips share these. */
     val DiffAddBg get() = Green.copy(alpha = 0.10f)
@@ -467,22 +410,24 @@ object AndySpace {
     val Space8 = 32.dp
 }
 
-/** Airtable radius — element 6 · container 12 · chat 10. */
+/** Radius scale: tag 4 · control 8 · card 12 · composer 16. */
 object AndyRadius {
-    val Interactive = 6.dp
-    val Control = 6.dp
-    val Row = 6.dp
-    val Menu = 10.dp
-    /** Cards, panels, sheets — Airtable container radius. */
+    val Tag = 4.dp
+    val Interactive = 8.dp
+    val Control = 8.dp
+    val Row = 8.dp
+    val Menu = 12.dp
+    /** Cards, panels, sheets — container radius. */
     val Sheet = 12.dp
-    /** Chat composer and user turns — Airtable compact rounded radius. */
-    val Chat = 10.dp
-    val Window = 14.dp
+    /** Chat composer and user turns — 16dp rounded corners. */
+    val Chat = 16.dp
+    val Window = 16.dp
     val Pill = 999.dp
 }
 
 /** Shared corner shapes — prefer these over ad-hoc [RoundedCornerShape] at call sites. */
 object AndyShape {
+    val Tag = RoundedCornerShape(AndyRadius.Tag)
     val Interactive = RoundedCornerShape(AndyRadius.Interactive)
     val Row = RoundedCornerShape(AndyRadius.Row)
     val Menu = RoundedCornerShape(AndyRadius.Menu)
@@ -491,51 +436,59 @@ object AndyShape {
     val Window = RoundedCornerShape(AndyRadius.Window)
 }
 
-/** Harness layout + control metrics. */
+/** Workspace layout + control metrics. */
 object AndyLayout {
-    val ToolbarHeight = 48.dp
-    val SidebarWidth = 220.dp
+    val ToolbarHeight = 52.dp
+    val SidebarWidth = 256.dp
     val SidebarCollapsedWidth = 52.dp
-    val ListWidth = 252.dp
-    val SidebarRowHeight = 36.dp
-    val ControlHeightXs = 26.dp
+    val ListWidth = 280.dp
+    val SidebarRowHeight = 32.dp
+    val ControlHeightXs = 22.dp
     val ControlHeightSm = 28.dp
     val ControlHeightMd = 32.dp
     val ControlHeightLg = 36.dp
-    /** Compact single-line text field — squarish-rounded, readable at a glance. */
+    /** Compact single-line text field. */
     val FieldHeight = 32.dp
-    val ToolbarButtonSize = 30.dp
-    val IconSm = 13.dp
-    val IconMd = 15.dp
-    val IconLg = 17.dp
-    val IconHitArea = 30.dp
-    val ContentMaxWidth = 760.dp
-    val ChatContentMaxWidth = 800.dp
-    /** Leading accent bar width for active navigation rows. */
+    val ToolbarButtonSize = 28.dp
+    val IconSm = 14.dp
+    val IconMd = 16.dp
+    val IconLg = 18.dp
+    val IconHitArea = 28.dp
+    val ContentMaxWidth = 736.dp
+    /** Chat column max width: 46rem. */
+    val ChatContentMaxWidth = 736.dp
+    /** Leading accent bar width retained for call-site compatibility. */
     val NavAccentBar = 3.dp
 }
 
-/** Shared motion — fast interaction transition and standard easing. */
+/** Shared motion — drawer easing and fast interaction transitions. */
 object AndyMotion {
-    const val FastMs = 175
+    const val FastMs = 150
     const val StandardMs = 175
-    const val SpatialMs = 410
-    const val MediumMs = 410
+    const val SpatialMs = 380
+    const val MediumMs = 380
     const val MicroMinMs = 130
     const val MicroMaxMs = 230
     const val SmallMinMs = 175
     const val SmallMaxMs = 230
 
+    /** `--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)` */
+    val DrawerEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
     val StandardEasing = CubicBezierEasing(0.24f, 1f, 0.4f, 1f)
 
     fun <T> standardTween(durationMillis: Int = StandardMs) = tween<T>(
         durationMillis = durationMillis,
         easing = StandardEasing,
     )
+
+    fun <T> drawerTween(durationMillis: Int = SpatialMs) = tween<T>(
+        durationMillis = durationMillis,
+        easing = DrawerEasing,
+    )
 }
 
 object AndyStroke {
-    /** Hairline separators between panes and rows. */
+    /** Hairline separators between panes and rows (8% white / zinc-200). */
     val Hairline = 1.dp
     /** Invisible drag target width for vertical pane resize handles. */
     val PaneHandleHitWidth = 10.dp
@@ -563,10 +516,10 @@ val PaneDividerTint get() = AndyColors.BorderMedium
 val TextPrimary get() = AndyColors.TextPrimaryToken
 val TextSecondary get() = AndyColors.TextSecondaryToken
 val Rust get() = AndyColors.Orange
-val Green = AndyColors.Green
+val Green get() = AndyColors.Green
 val Cyan get() = AndyColors.Blue
-val Yellow = AndyColors.Warning
-val Red = AndyColors.Error
+val Yellow get() = AndyColors.Warning
+val Red get() = AndyColors.Error
 
 @Composable
 fun AndyTheme(
@@ -584,7 +537,7 @@ fun AndyTheme(
             primaryContainer = tokens.accentSubtle,
             onPrimaryContainer = tokens.accent,
             secondary = tokens.success,
-            onSecondary = AndyPalette.Void,
+            onSecondary = Color.White,
             secondaryContainer = tokens.successSubtle,
             onSecondaryContainer = tokens.success,
             tertiary = palette.sidebarBg,
@@ -599,10 +552,10 @@ fun AndyTheme(
             outline = palette.border,
             outlineVariant = palette.borderMedium,
             error = tokens.error,
-            onError = AndyPalette.Paper,
+            onError = Color.White,
             errorContainer = tokens.error.copy(alpha = 0.12f),
             onErrorContainer = tokens.error,
-            scrim = AndyPalette.Void.copy(alpha = 0.45f),
+            scrim = Color.Black.copy(alpha = 0.32f),
             inverseSurface = palette.textPrimary,
             inverseOnSurface = palette.windowBg,
             inversePrimary = tokens.accent,
@@ -614,7 +567,7 @@ fun AndyTheme(
             primaryContainer = tokens.accentSubtle,
             onPrimaryContainer = tokens.accent,
             secondary = tokens.success,
-            onSecondary = AndyPalette.Void,
+            onSecondary = Color(0xFF000000),
             secondaryContainer = tokens.successSubtle,
             onSecondaryContainer = tokens.success,
             tertiary = palette.sidebarBg,
@@ -629,10 +582,10 @@ fun AndyTheme(
             outline = palette.border,
             outlineVariant = palette.borderMedium,
             error = tokens.error,
-            onError = AndyPalette.Void,
-            errorContainer = tokens.error.copy(alpha = 0.12f),
+            onError = Color(0xFF000000),
+            errorContainer = tokens.error.copy(alpha = 0.16f),
             onErrorContainer = tokens.error,
-            scrim = AndyPalette.Void.copy(alpha = 0.55f),
+            scrim = Color.Black.copy(alpha = 0.64f),
             inverseSurface = palette.textPrimary,
             inverseOnSurface = palette.windowBg,
             inversePrimary = tokens.accent,
@@ -644,16 +597,16 @@ fun AndyTheme(
             typography = Typography(
                 displayLarge = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
-                    fontSize = 24.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 26.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.5).sp,
                 ),
                 displayMedium = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
                     fontSize = 22.sp,
-                    lineHeight = 26.sp,
-                    fontWeight = FontWeight.Bold,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.4).sp,
                 ),
                 headlineLarge = LocalTextStyle.current.copy(
@@ -661,14 +614,14 @@ fun AndyTheme(
                     fontSize = 18.sp,
                     lineHeight = 24.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.3).sp,
+                    letterSpacing = (-0.25).sp,
                 ),
                 headlineMedium = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
                     fontSize = 16.sp,
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.2).sp,
+                    letterSpacing = (-0.15).sp,
                 ),
                 titleLarge = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
@@ -680,7 +633,7 @@ fun AndyTheme(
                     fontFamily = DisplayFont,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                 ),
                 titleSmall = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
@@ -691,44 +644,44 @@ fun AndyTheme(
                 bodyLarge = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
                     fontSize = 14.sp,
-                    lineHeight = 20.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 bodyMedium = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 bodySmall = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
                     fontSize = 12.sp,
-                    lineHeight = 20.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 labelLarge = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 labelMedium = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
                     fontSize = 12.sp,
-                    lineHeight = 20.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.Normal,
                 ),
                 labelSmall = LocalTextStyle.current.copy(
                     fontFamily = DisplayFont,
                     fontSize = 11.sp,
-                    lineHeight = 15.sp,
+                    lineHeight = 14.sp,
                     fontWeight = FontWeight.Medium,
                 ),
             ),
             shapes = Shapes(
-                extraSmall = RoundedCornerShape(AndyRadius.Interactive),
-                small = RoundedCornerShape(AndyRadius.Interactive),
-                medium = RoundedCornerShape(AndyRadius.Menu),
+                extraSmall = RoundedCornerShape(AndyRadius.Tag),
+                small = RoundedCornerShape(6.dp),
+                medium = RoundedCornerShape(AndyRadius.Interactive),
                 large = RoundedCornerShape(AndyRadius.Sheet),
                 extraLarge = RoundedCornerShape(AndyRadius.Chat),
             ),

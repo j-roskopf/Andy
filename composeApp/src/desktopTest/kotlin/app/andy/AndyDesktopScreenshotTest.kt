@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -164,18 +165,24 @@ class AndyDesktopScreenshotTest {
                     waitForIdle()
                     when (scenario) {
                         AndyScreenshotScenario.ProjectsProfiles -> {
+                            onNodeWithContentDescription("Open project navigation").performClick()
+                            waitForIdle()
                             onNodeWithText("Tasks").performClick()
                             waitForIdle()
                             onNodeWithText("Profiles").performClick()
                             waitForIdle()
                         }
                         AndyScreenshotScenario.ProjectsNewBuild -> {
+                            onNodeWithContentDescription("Open project navigation").performClick()
+                            waitForIdle()
                             onNodeWithText("Tasks").performClick()
                             waitForIdle()
                             onNodeWithText("New build").performClick()
                             waitForIdle()
                         }
                         AndyScreenshotScenario.ProjectsNewSpec -> {
+                            onNodeWithContentDescription("Open project navigation").performClick()
+                            waitForIdle()
                             onNodeWithText("Tasks").performClick()
                             waitForIdle()
                             onNodeWithText("New spec").performClick()
@@ -210,6 +217,8 @@ class AndyDesktopScreenshotTest {
                             waitForIdle()
                         }
                         AndyScreenshotScenario.ProjectsKanbanBoard -> {
+                            onNodeWithContentDescription("Open project navigation").performClick()
+                            waitForIdle()
                             onNodeWithText("Kanban").performClick()
                             waitForIdle()
                         }

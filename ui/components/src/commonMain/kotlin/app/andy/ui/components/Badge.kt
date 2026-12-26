@@ -19,6 +19,7 @@ import app.andy.ui.theme.AndyRadius
 import app.andy.ui.theme.AndySpace
 import app.andy.ui.theme.DisplayFont
 import app.andy.ui.theme.TextPrimary
+import app.andy.ui.theme.TextSecondary
 import app.andy.ui.theme.andyTokens
 
 enum class BadgeVariant {
@@ -33,7 +34,7 @@ enum class BadgeVariant {
     Yellow,
 }
 
-/** Astryx Badge — 20dp pill, supporting type, semantic fills. */
+/** Badge — compact 4dp-radius label with a quiet tinted fill. */
 @Composable
 fun Badge(
     label: String,
@@ -44,19 +45,19 @@ fun Badge(
     val (background, foreground) = badgeColors(variant)
     Row(
         modifier
-            .height(AndySpace.Space5)
-            .background(background, RoundedCornerShape(AndyRadius.Pill))
-            .padding(horizontal = AndySpace.Space2),
+            .height(20.dp)
+            .background(background, RoundedCornerShape(AndyRadius.Tag))
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AndySpace.Space1),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         leading?.invoke()
         Text(
             label,
             color = foreground,
             fontFamily = DisplayFont,
-            fontSize = 12.sp,
-            lineHeight = 20.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
@@ -68,14 +69,14 @@ private fun badgeColors(variant: BadgeVariant): Pair<Color, Color> {
     val tokens = andyTokens()
     val isLight = AndyColors.isLight
     return when (variant) {
-        BadgeVariant.Neutral -> tokens.neutralFill to TextPrimary
-        BadgeVariant.Info -> tokens.accent to tokens.onAccent
-        BadgeVariant.Success -> tokens.success to Color.White
-        BadgeVariant.Warning -> tokens.warning to Color(0xFF0A1317)
-        BadgeVariant.Error -> tokens.error to Color.White
-        BadgeVariant.Blue -> Color(0x330171E3) to if (isLight) Color(0xFF042F97) else Color(0xFFAFD7FF)
-        BadgeVariant.Green -> Color(0x3324BB5E) to if (isLight) Color(0xFF09441F) else Color(0xFFA5F690)
-        BadgeVariant.Red -> Color(0x33E3193B) to if (isLight) Color(0xFF7B0210) else Color(0xFFFFB2B8)
-        BadgeVariant.Yellow -> Color(0x33E2A400) to if (isLight) Color(0xFF753F07) else Color(0xFFFBCE03)
+        BadgeVariant.Neutral -> tokens.neutralFill to TextSecondary
+        BadgeVariant.Info, BadgeVariant.Blue ->
+            tokens.accent.copy(alpha = 0.14f) to if (isLight) Color(0xFF1B4ED8) else Color(0xFF8AB4FF)
+        BadgeVariant.Success, BadgeVariant.Green ->
+            tokens.success.copy(alpha = 0.13f) to if (isLight) Color(0xFF047857) else tokens.success
+        BadgeVariant.Warning, BadgeVariant.Yellow ->
+            tokens.warning.copy(alpha = 0.13f) to if (isLight) Color(0xFFB45309) else tokens.warning
+        BadgeVariant.Error, BadgeVariant.Red ->
+            tokens.error.copy(alpha = 0.13f) to if (isLight) Color(0xFFB91C1C) else tokens.error
     }
 }
