@@ -42,10 +42,12 @@ import app.andy.service.AndyServices
 import app.andy.terminal.rust.RustScrollbackReplay
 import app.andy.terminal.rust.RustTerminalBackend
 import app.andy.terminal.rust.RustTerminalCanvas
+import app.andy.ui.theme.AndyColors
 import app.andy.ui.theme.AndyRadius
 import app.andy.ui.theme.Cyan
 import app.andy.ui.theme.MonoFont
 import app.andy.ui.theme.TextSecondary
+import app.andy.ui.theme.toOpaqueArgbInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,8 +74,21 @@ actual fun AgentTerminalSurface(
     val workspaceStore = services.workspaceStore as? DesktopWorkspaceStore
     val workspaceFlow = remember(workspaceStore) { workspaceStore?.state ?: NoWorkspace }
     val workspace by workspaceFlow.collectAsState()
-    val appearance = remember(workspace.terminalThemeId, workspace.terminalFontFamilyId, workspace.terminalFontSize) {
-        workspace.toTerminalAppearance()
+    val canvasBackground = AndyColors.ContentBg
+    val useCanvasBackground = !AndyColors.isLight
+    val appearance = remember(
+        workspace.terminalThemeId,
+        workspace.terminalFontFamilyId,
+        workspace.terminalFontSize,
+        canvasBackground,
+        useCanvasBackground,
+    ) {
+        val snapshot = workspace.toTerminalAppearance()
+        if (useCanvasBackground) {
+            snapshot.copy(backgroundArgbOverride = canvasBackground.toOpaqueArgbInt())
+        } else {
+            snapshot
+        }
     }
     val terminalPanelBackground = remember(appearance) {
         Color(appearance.panelBackgroundArgb())

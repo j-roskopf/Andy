@@ -118,7 +118,11 @@ fun TerminalThemePreset.palette(): TerminalPalette = when (this) {
     )
 }
 
-fun TerminalAppearanceSnapshot.palette(): TerminalPalette = theme.palette()
+fun TerminalAppearanceSnapshot.palette(): TerminalPalette {
+    val base = theme.palette()
+    val override = backgroundArgbOverride ?: return base
+    return base.copy(background = override)
+}
 
 fun TerminalAppearanceSnapshot.panelBackgroundArgb(): Long =
     palette().background.toLong() and 0xFFFFFFFFL

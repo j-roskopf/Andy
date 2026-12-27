@@ -166,12 +166,19 @@ internal fun BrowserPaneView(
         scope.launch { commands.emit(command) }
     }
 
-    Column(modifier) {
+    Column(
+        modifier
+            .background(AndyColors.ContentBg)
+            .padding(
+                start = AndySpace.Space5,
+                end = AndySpace.Space5,
+                bottom = AndySpace.Space4,
+            ),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(AndyColors.SurfaceRaised)
-                .padding(horizontal = AndySpace.Space4, vertical = AndySpace.Space2),
+                .padding(vertical = AndySpace.Space2),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AndySpace.Space2),
         ) {
@@ -265,8 +272,7 @@ internal fun BrowserPaneView(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .background(AndyColors.SurfaceRaised)
-                    .padding(start = AndySpace.Space4, end = AndySpace.Space4, bottom = AndySpace.Space2),
+                    .padding(bottom = AndySpace.Space2),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Text(
@@ -275,7 +281,7 @@ internal fun BrowserPaneView(
                     fontFamily = DisplayFont,
                     fontSize = 12.sp,
                     modifier = Modifier
-                        .background(AndyColors.Neutral900, RoundedCornerShape(999.dp))
+                        .background(AndyColors.SurfaceRaised, RoundedCornerShape(999.dp))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
@@ -283,8 +289,7 @@ internal fun BrowserPaneView(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(8.dp)
-                .background(AndyColors.SurfaceRaised),
+                .height(8.dp),
         ) {
             if (state.loading && engineReady) {
                 ProgressBar(
@@ -304,7 +309,7 @@ internal fun BrowserPaneView(
                     navCommands = commands,
                     onNavStateChanged = onNavStateChanged,
                     modifier = Modifier.fillMaxSize(),
-                    chromeColor = AndyColors.SurfaceRaised,
+                    chromeColor = AndyColors.ContentBg,
                     bottomCornerRadiusPx = bottomCornerRadiusPx,
                 )
             }

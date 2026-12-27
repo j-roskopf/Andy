@@ -88,7 +88,7 @@ private data class NativeButtonVisual(
     val shadowElevation: Dp = 0.dp,
 )
 
-/** Primary filled CTA — native beveled control on desktop, Material on Android. */
+/** Primary CTA — unfilled accent action matching the top-bar Run control. */
 @Composable
 fun Button(
     onClick: () -> Unit,
@@ -121,7 +121,7 @@ fun Button(
             enabled = enabled,
             shape = shape,
             colors = colors,
-            emphasis = ButtonEmphasis.Filled,
+            emphasis = if (colors.containerColor.alpha <= 0.001f) ButtonEmphasis.Quiet else ButtonEmphasis.Filled,
             contentPadding = contentPadding,
             interactionSource = interactionSource,
             heightModifier = nativeHeightModifier(fixedHeight = true),
@@ -615,24 +615,7 @@ private fun nativeHeightModifier(fixedHeight: Boolean): Modifier = if (fixedHeig
 }
 
 @Composable
-fun primaryButtonColors(): ButtonColors {
-    if (currentButtonPlatform() == AndyButtonPlatform.MacOs) {
-        val accent = macButtonAccent(AndyColors.isLight)
-        return ButtonDefaults.buttonColors(
-            containerColor = accent,
-            contentColor = Color.White,
-            disabledContainerColor = accent.copy(alpha = 0.43f),
-            disabledContentColor = Color.White.copy(alpha = 0.50f),
-        )
-    }
-    val tokens = andyTokens()
-    return ButtonDefaults.buttonColors(
-        containerColor = tokens.accent,
-        contentColor = tokens.onAccent,
-        disabledContainerColor = AndyColors.SurfaceHover,
-        disabledContentColor = AndyColors.TextDisabled,
-    )
-}
+fun primaryButtonColors(): ButtonColors = accentTextButtonColors()
 
 @Composable
 fun secondaryButtonColors(): ButtonColors {
