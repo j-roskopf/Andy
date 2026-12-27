@@ -332,7 +332,7 @@ class DesktopMirrorEngine(
         presentingState.value = true
         lockProbeTrigger.trySend(Unit)
         // scrcpy and the decoder stayed warm, so the current screen is one repaint away.
-        // Never reveal native pixels while the mirrored device is locked.
+        // Never reveal native pixels while the mirrored display is off.
         if (!deviceLockedState) {
             val pipeline = activeGpuPipeline()
             if (pipeline != null) {
@@ -656,8 +656,8 @@ class DesktopMirrorEngine(
                 session.value = current.copy(deviceLocked = locked)
             }
         } else if (locked && connectedSerial == serial) {
-            // Connected to a device that is already locked: scrcpy emits no frames while the screen
-            // is off, so publish a locked session immediately rather than stalling on a spinner.
+            // Connected to a device whose display is already off: scrcpy emits no frames while the
+            // screen is off, so publish a locked session immediately rather than stalling on a spinner.
             val backend = if (useNativeRenderer) {
                 MirrorBackend(
                     kind = MirrorBackendKind.NativeHardware,
@@ -700,9 +700,9 @@ class DesktopMirrorEngine(
     }
 
     /**
-     * Re-shows the mirror once the device unlocks, but only while a surface still claims
-     * presentation. GPU presenters stay hidden behind a lock overlay; nothing else reveals them
-     * because [MirrorPresentationGuard] now skips presenters that were hidden on purpose.
+     * Re-shows the mirror once the display turns back on, but only while a surface still claims
+     * presentation. GPU presenters stay hidden behind the lock placeholder; nothing else reveals
+     * them because [MirrorPresentationGuard] now skips presenters that were hidden on purpose.
      */
     private fun restorePresentationAfterLock() {
         if (!presentingState.value) return
@@ -1709,7 +1709,7 @@ class DesktopMirrorEngine(
             if (receiveResult < 0) break
             if (deviceLockedState || (!presentingState.value && !pausedCpuFrameDue())) {
                 // Draining keeps the decoder's reference frames valid for an instant resume; skip
-                // scaling and publishing pixels while locked or while no surface is watching.
+                // scaling and publishing pixels while the display is off or while no surface is watching.
                 avutil.av_frame_unref(frame)
                 continue
             }

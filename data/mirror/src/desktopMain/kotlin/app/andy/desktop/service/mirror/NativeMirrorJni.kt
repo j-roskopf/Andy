@@ -86,7 +86,7 @@ object NativeMirrorJni {
     /**
      * True when the last caller asked for the inline overlay to be visible. Lets resize/fullscreen
      * refreshes re-show a surface AppKit hid without fighting a deliberate hide (Compose dialog on
-     * top, or a locked device whose pixels must stay hidden).
+     * top, or a device whose display is off and pixels must stay hidden).
      */
     fun isInlineOverlayVisibleRequested(): Boolean = metalInlineOverlayVisible
 

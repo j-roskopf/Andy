@@ -14,8 +14,8 @@ class GpuMirrorPipeline private constructor(
 ) : AutoCloseable {
     private var closed = false
     /**
-     * True while the mirrored device is locked. Attaching overlays must stay hidden so a tab switch
-     * or remount cannot reveal the frozen last frame (or a live frame still feeding the decoder).
+     * True while the mirrored device's display is off. Attaching overlays must stay hidden so a tab
+     * switch or remount cannot reveal the frozen last frame (or a live frame still feeding the decoder).
      */
     @Volatile internal var suppressed = false
 
@@ -92,8 +92,8 @@ class GpuMirrorPipeline private constructor(
     }
 
     /**
-     * Re-shows only the presenters that are still attached to a live canvas after the device
-     * unlocks. Warm/detached presenters stay hidden until their host reattaches.
+     * Re-shows only the presenters that are still attached to a live canvas after the display turns
+     * back on. Warm/detached presenters stay hidden until their host reattaches.
      */
     fun showAttachedPresenters() {
         if (closed) return

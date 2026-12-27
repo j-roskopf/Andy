@@ -93,9 +93,9 @@ internal fun MirrorLoadingOverlay(
 }
 
 /**
- * Opaque dark screen shown whenever the mirrored Android device is locked or its screen is off.
- * Rendered in place of [app.andy.MirrorVideoSurface] so no last frame or lock-screen wallpaper
- * from the device is ever visible.
+ * Opaque dark screen shown whenever the mirrored Android device's display is off.
+ * Rendered in place of [app.andy.MirrorVideoSurface] so no stale last frame from the device is
+ * visible; a screen-on lock screen keeps streaming normally.
  */
 @Composable
 internal fun MirrorLockedOverlay(
