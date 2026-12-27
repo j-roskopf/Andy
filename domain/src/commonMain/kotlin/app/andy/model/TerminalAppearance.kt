@@ -56,6 +56,8 @@ data class TerminalAppearanceSnapshot(
     val ketraThemeId: String = TerminalThemePreset.Default.id,
     val fontFamily: TerminalFontFamily = TerminalFontFamily.Default,
     val fontSize: Float = TerminalThemePreset.DefaultFontSize,
+    /** When set, replaces the preset's background (used to blend the terminal into the host canvas). */
+    val backgroundArgbOverride: Int? = null,
 ) {
     val theme: TerminalThemePreset get() = TerminalThemePreset.fromId(ketraThemeId)
 }

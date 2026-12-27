@@ -1263,6 +1263,7 @@ fun AgentTaskDetail(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(horizontal = 20.dp)
+                    .padding(bottom = 20.dp)
                     .widthIn(max = AndyLayout.ChatContentMaxWidth)
                     .fillMaxWidth()
                     .onVoiceDictationShortcut(voiceShortcut, voiceController)

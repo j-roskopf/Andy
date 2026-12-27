@@ -1758,7 +1758,7 @@ private fun ProjectChatToolbar(
         githubUrl = detectGithubRepositoryUrl(project.contextDir)
     }
     var expanded by remember(project.id) { mutableStateOf(true) }
-    val surface = AndyColors.SurfacePopover
+    val surface = AndyColors.ContentBg
     val cardShape = RoundedCornerShape(20.dp)
     val pillShape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
     val hasTaskBadge = tasksNeedAttention || tasksWorking || tasksUnread

@@ -836,23 +836,15 @@ internal fun ShellDockDrawer(
         reveal.snapTo(0f)
         reveal.animateTo(1f, animationSpec = tween(170, easing = FastOutSlowInEasing))
     }
-    // A Terminal tab paints its own theme background edge to edge, so the tab strip adopts
-    // that same color and the pane reads as one surface instead of chrome above a terminal.
-    // Light chrome keeps its own surface — theme backgrounds are dark and would strand the
-    // tab labels on an unreadable header.
-    val terminalHeader = active?.kind == DockTabKind.Terminal && !AndyColors.isLight
-    val terminalBackground = remember(terminalThemeId) {
-        Color(TerminalThemePreset.fromId(terminalThemeId).palette().background)
+    // Every dock tab rides on the main chat canvas so the pane, tab strip, and terminal/browser
+    // bodies read as one surface instead of stacked charcoal cards. Light mode keeps the
+    // terminal preset's dark background so light-theme terminal text stays readable.
+    val contentBackground = AndyColors.ContentBg
+    val lightTheme = AndyColors.isLight
+    val terminalBackground = remember(terminalThemeId, lightTheme, contentBackground) {
+        if (lightTheme) Color(TerminalThemePreset.fromId(terminalThemeId).palette().background) else contentBackground
     }
-    // Live and Chat have no theme of their own to borrow, so the strip drops to the canvas
-    // the dock sits on — the pane then reads as the same surface as the main chat, not chrome.
-    val liveHeader = active?.kind == DockTabKind.Live
-    val chatHeader = active?.kind == DockTabKind.Chat
-    val headerBackground = when {
-        terminalHeader -> terminalBackground
-        liveHeader || chatHeader -> AndyColors.ContentBg
-        else -> AndyColors.SurfaceRaised
-    }
+    val headerBackground = contentBackground
     // One terminal workspace on its own needs no dock tab strip: the tree's own leaf strip
     // already names the session and carries its controls, so a second row above it is pure
     // chrome. The strip comes back the moment a second top-level tab exists — and in that
@@ -938,7 +930,7 @@ internal fun ShellDockDrawer(
                     }
                     DockIconChromeButton(
                         label = "Add pane tab",
-                        onBleedSurface = terminalHeader || liveHeader || chatHeader,
+                        onBleedSurface = true,
                         onClick = {
                             liveDevicePickerTabId = null
                             addMenuExpanded = !addMenuExpanded
@@ -951,7 +943,7 @@ internal fun ShellDockDrawer(
                     )
                     DockIconChromeButton(
                         label = if (placement == DockPlacement.Right) "Close right pane" else "Close bottom pane",
-                        onBleedSurface = terminalHeader || liveHeader || chatHeader,
+                        onBleedSurface = true,
                         onClick = onClose,
                         icon = { LucideIcon(Lucide.X, TextSecondary, Modifier.size(14.dp)) },
                     )

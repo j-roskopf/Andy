@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 /**
  * Andy design system — a compact, high-contrast workspace theme.
@@ -391,6 +392,14 @@ object AndyColors {
     val DiffRemoveBg get() = Error.copy(alpha = 0.10f)
 }
 
+/** Packed opaque ARGB for colors crossing into native/engine surfaces. */
+fun Color.toOpaqueArgbInt(): Int {
+    val r = (red * 255f).roundToInt().coerceIn(0, 255)
+    val g = (green * 255f).roundToInt().coerceIn(0, 255)
+    val b = (blue * 255f).roundToInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
+
 /** Translucency scale for surfaces stacked over other content (raised panels, popovers). */
 object AndyOverlay {
     val Subtle = 0.55f
@@ -439,7 +448,7 @@ object AndyShape {
 /** Workspace layout + control metrics. */
 object AndyLayout {
     val ToolbarHeight = 52.dp
-    val SidebarWidth = 256.dp
+    val SidebarWidth = 224.dp
     val SidebarCollapsedWidth = 52.dp
     val ListWidth = 280.dp
     val SidebarRowHeight = 32.dp

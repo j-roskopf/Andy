@@ -59,4 +59,13 @@ class TerminalAppearanceTest {
         assertEquals(16f, TerminalThemePreset.coerceFontSize(15.6f))
         assertEquals(11f, TerminalThemePreset.coerceFontSize(10f))
     }
+
+    @Test
+    fun backgroundOverrideReplacesPaletteBackground() {
+        val override = 0xFF000000.toInt()
+        val snap = TerminalAppearanceSnapshot(backgroundArgbOverride = override)
+        assertEquals(override, snap.palette().background)
+        assertEquals(0xFF000000L, snap.panelBackgroundArgb())
+        assertEquals(TerminalThemePreset.Default.palette().foreground, snap.palette().foreground)
+    }
 }

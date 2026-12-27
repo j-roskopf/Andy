@@ -68,8 +68,8 @@ fun ProjectCanvasDockPane(
     val project = config.projects.firstOrNull { it.id == projectId }
     val paneModifier = modifier
         .fillMaxSize()
-        // Match the dock header surface so the pane reads as one tile.
-        .background(AndyColors.SurfaceRaised)
+        // Sit on the same canvas as the chat window and dock header so the pane reads as one tile.
+        .background(AndyColors.ContentBg)
         .testTag(
             when (canvas) {
                 ProjectCanvas.Timeline -> "project-timeline-pane-host"

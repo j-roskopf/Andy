@@ -28,9 +28,11 @@ import app.andy.model.panelBackgroundArgb
 import app.andy.model.toTerminalAppearance
 import app.andy.service.AndyServices
 import app.andy.terminal.rust.RustTerminalCanvas
+import app.andy.ui.theme.AndyColors
 import app.andy.ui.theme.MonoFont
 import app.andy.ui.theme.Rust
 import app.andy.ui.theme.TextSecondary
+import app.andy.ui.theme.toOpaqueArgbInt
 import kotlinx.coroutines.flow.MutableStateFlow
 
 private val NoWorkspace = MutableStateFlow(WorkspaceState())
@@ -52,8 +54,21 @@ actual fun ProjectTerminalSurface(
     val workspaceStore = services.workspaceStore as? DesktopWorkspaceStore
     val workspaceFlow = remember(workspaceStore) { workspaceStore?.state ?: NoWorkspace }
     val workspace by workspaceFlow.collectAsState()
-    val appearance = remember(workspace.terminalThemeId, workspace.terminalFontFamilyId, workspace.terminalFontSize) {
-        workspace.toTerminalAppearance()
+    val canvasBackground = AndyColors.ContentBg
+    val useCanvasBackground = !AndyColors.isLight
+    val appearance = remember(
+        workspace.terminalThemeId,
+        workspace.terminalFontFamilyId,
+        workspace.terminalFontSize,
+        canvasBackground,
+        useCanvasBackground,
+    ) {
+        val snapshot = workspace.toTerminalAppearance()
+        if (useCanvasBackground) {
+            snapshot.copy(backgroundArgbOverride = canvasBackground.toOpaqueArgbInt())
+        } else {
+            snapshot
+        }
     }
     val terminalPanelBackground = remember(appearance) {
         Color(appearance.panelBackgroundArgb())
