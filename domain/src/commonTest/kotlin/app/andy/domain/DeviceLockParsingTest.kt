@@ -53,7 +53,7 @@ class DeviceLockParsingTest {
     }
 
     @Test
-    fun awakeLockScreenShowingWallpaperOrPinReturnsTrue() {
+    fun awakeLockScreenShowingWallpaperOrPinKeepsDisplayVisible() {
         val output = """
             mKeyguardDelegate:
               KeyguardServiceDelegate
@@ -69,7 +69,7 @@ class DeviceLockParsingTest {
                 interactiveState=INTERACTIVE_STATE_AWAKE
         """.trimIndent()
 
-        assertEquals(true, parseAndroidDeviceLocked(output))
+        assertEquals(false, parseAndroidDeviceLocked(output))
     }
 
     @Test
@@ -128,12 +128,12 @@ class DeviceLockParsingTest {
 
     @Test
     fun inlineKeyguardServiceDelegateLineIsParsed() {
-        val lockedLine = "KeyguardServiceDelegate showing=true screenState=SCREEN_STATE_ON interactiveState=INTERACTIVE_STATE_AWAKE"
-        val unlockedLine = "KeyguardServiceDelegate showing=false screenState=SCREEN_STATE_ON interactiveState=INTERACTIVE_STATE_AWAKE"
-        val asleepLine = "KeyguardServiceDelegate showing=false screenState=SCREEN_STATE_ON interactiveState=INTERACTIVE_STATE_ASLEEP"
+        val lockedAwakeLine = "KeyguardServiceDelegate showing=true screenState=SCREEN_STATE_ON interactiveState=INTERACTIVE_STATE_AWAKE"
+        val unlockedAwakeLine = "KeyguardServiceDelegate showing=false screenState=SCREEN_STATE_ON interactiveState=INTERACTIVE_STATE_AWAKE"
+        val asleepLine = "KeyguardServiceDelegate showing=false screenState=SCREEN_STATE_OFF interactiveState=INTERACTIVE_STATE_ASLEEP"
 
-        assertTrue(parseAndroidDeviceLocked(lockedLine) == true)
-        assertFalse(parseAndroidDeviceLocked(unlockedLine) == true)
+        assertFalse(parseAndroidDeviceLocked(lockedAwakeLine) == true)
+        assertFalse(parseAndroidDeviceLocked(unlockedAwakeLine) == true)
         assertTrue(parseAndroidDeviceLocked(asleepLine) == true)
     }
 
@@ -154,11 +154,12 @@ class DeviceLockParsingTest {
 
     @Test
     fun legacyPolicyAndPowerFallbacksWork() {
-        assertEquals(true, parseAndroidDeviceLocked("mShowingLockscreen=true mScreenOnFully=true mAwake=true"))
-        assertEquals(true, parseAndroidDeviceLocked("isStatusBarKeyguard=true mAwake=true"))
+        // Legacy lock flags describe keyguard, not display power: screen-on lock screens stay visible.
+        assertEquals(false, parseAndroidDeviceLocked("mShowingLockscreen=true mScreenOnFully=true mAwake=true"))
+        assertEquals(false, parseAndroidDeviceLocked("isStatusBarKeyguard=true mAwake=true"))
         assertEquals(true, parseAndroidDeviceLocked("mShowingLockscreen=false mScreenOnEarly=false mScreenOnFully=false"))
         assertEquals(true, parseAndroidDeviceLocked("mWakefulness=Dozing\nDisplay Power: state=DOZE"))
-        assertEquals(true, parseAndroidDeviceLocked("User \"Owner\" (id=0): trusted=0, deviceLocked=1"))
+        assertNull(parseAndroidDeviceLocked("User \"Owner\" (id=0): trusted=0, deviceLocked=1"))
         assertEquals(false, parseAndroidDeviceLocked("mShowingLockscreen=false mScreenOnEarly=true mScreenOnFully=true mAwake=true"))
         assertEquals(false, parseAndroidDeviceLocked("mWakefulness=Awake\nDisplay Power: state=ON"))
     }

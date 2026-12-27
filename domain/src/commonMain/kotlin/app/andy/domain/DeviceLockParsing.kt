@@ -1,12 +1,16 @@
 package app.andy.domain
 
 /**
- * Parses Android `dumpsys window policy` (and fallback keyguard/power/trust dumps) to determine
- * whether the mirrored device is currently locked or its screen is off/asleep.
+ * Parses Android `dumpsys window policy` (and fallback keyguard/power dumps) to determine
+ * whether the mirrored device's display is off/asleep.
+ *
+ * A locked device with the display on returns `false`: the lock screen is still visible, so the
+ * mirror must keep streaming it. The "Device locked" placeholder is reserved for a display that is
+ * actually off, where the stream has no visible pixels to show.
  *
  * Returns:
- * - `true` when keyguard is showing/restricting input or the display is off/asleep.
- * - `false` when the output definitively indicates the device is awake and unlocked.
+ * - `true` when the display is off/asleep/dozing.
+ * - `false` when the output definitively indicates the display is on, regardless of keyguard.
  * - `null` when the output is empty, unrecognized, or indicates the device is still booting.
  */
 fun parseAndroidDeviceLocked(output: String): Boolean? {
@@ -19,31 +23,28 @@ fun parseAndroidDeviceLocked(output: String): Boolean? {
 
         val screenState = parseTokenField(block, "screenState")?.uppercase()
         val interactiveState = parseTokenField(block, "interactiveState")?.uppercase()
-        val deviceHasKeyguard = parseBooleanField(block, "deviceHasKeyguard")
-        val enabled = parseBooleanField(block, "enabled")
-        val showing = parseBooleanField(block, "showing")
-        val inputRestricted = parseBooleanField(block, "inputRestricted")
 
         val screenOff = screenState == "SCREEN_STATE_OFF" ||
-            screenState == "SCREEN_STATE_TURNING_OFF"
+            screenState == "SCREEN_STATE_TURNING_OFF" ||
+            screenState == "SCREEN_STATE_DOZE" ||
+            screenState == "SCREEN_STATE_DOZING" ||
+            screenState == "SCREEN_STATE_DOZE_SUSPEND"
         val asleep = interactiveState == "INTERACTIVE_STATE_SLEEP" ||
             interactiveState == "INTERACTIVE_STATE_ASLEEP" ||
-            interactiveState == "INTERACTIVE_STATE_GOING_TO_SLEEP"
-        val keyguardActive = (deviceHasKeyguard != false && enabled != false) &&
-            (showing == true || inputRestricted == true)
+            interactiveState == "INTERACTIVE_STATE_GOING_TO_SLEEP" ||
+            interactiveState == "INTERACTIVE_STATE_DOZE" ||
+            interactiveState == "INTERACTIVE_STATE_DOZING"
 
-        if (screenOff || asleep || keyguardActive) return true
+        if (screenOff || asleep) return true
 
-        val sawRecognizedField = showing != null ||
-            inputRestricted != null ||
-            screenState != null ||
-            interactiveState != null
-        if (sawRecognizedField) {
-            return hasAdditionalLockedSignal(output)
-        }
+        val screenOn = screenState == "SCREEN_STATE_ON" ||
+            screenState == "SCREEN_STATE_TURNING_ON" ||
+            interactiveState == "INTERACTIVE_STATE_AWAKE" ||
+            interactiveState == "INTERACTIVE_STATE_WAKING_UP"
+        if (screenOn) return false
     }
 
-    return parseFallbackLockState(output)
+    return parseFallbackDisplayOff(output)
 }
 
 private fun extractKeyguardDelegateBlock(output: String): String? {
@@ -75,21 +76,7 @@ private fun leadingSpaces(line: String): Int {
     return count
 }
 
-private fun hasAdditionalLockedSignal(output: String): Boolean {
-    if (parseBooleanField(output, "mShowingLockscreen") == true) return true
-    if (parseBooleanField(output, "isStatusBarKeyguard") == true) return true
-    if (parseBooleanField(output, "mKeyguardShowing") == true) return true
-    if (parseBooleanField(output, "mDreamingLockscreen") == true) return true
-    if (parseDeviceLockedToken(output) == true) return true
-    return false
-}
-
-private fun parseFallbackLockState(output: String): Boolean? {
-    val showingLockscreen = parseBooleanField(output, "mShowingLockscreen")
-    val statusBarKeyguard = parseBooleanField(output, "isStatusBarKeyguard")
-    val keyguardShowing = parseBooleanField(output, "mKeyguardShowing")
-    val dreamingLockscreen = parseBooleanField(output, "mDreamingLockscreen")
-    val deviceLocked = parseDeviceLockedToken(output)
+private fun parseFallbackDisplayOff(output: String): Boolean? {
     val awake = parseBooleanField(output, "mAwake")
     val screenOnEarly = parseBooleanField(output, "mScreenOnEarly")
     val screenOnFully = parseBooleanField(output, "mScreenOnFully")
@@ -100,29 +87,20 @@ private fun parseFallbackLockState(output: String): Boolean? {
         (screenOnFully == false && screenOnEarly != true) ||
         displayPowerState == "OFF" ||
         displayPowerState == "DOZE" ||
+        displayPowerState == "DOZING" ||
         displayPowerState == "DOZE_SUSPEND"
     val asleep = awake == false ||
         wakefulness == "ASLEEP" ||
+        wakefulness == "DOZE" ||
         wakefulness == "DOZING"
-    val locked = showingLockscreen == true ||
-        statusBarKeyguard == true ||
-        keyguardShowing == true ||
-        dreamingLockscreen == true ||
-        deviceLocked == true
+    if (screenOff || asleep) return true
 
-    if (locked || screenOff || asleep) return true
-
-    val sawAny = showingLockscreen != null ||
-        statusBarKeyguard != null ||
-        keyguardShowing != null ||
-        dreamingLockscreen != null ||
-        deviceLocked != null ||
-        awake != null ||
-        screenOnEarly != null ||
-        screenOnFully != null ||
-        wakefulness != null ||
-        displayPowerState != null
-    return if (sawAny) false else null
+    val displayOn = screenOnEarly == true ||
+        screenOnFully == true ||
+        displayPowerState == "ON" ||
+        awake == true ||
+        wakefulness == "AWAKE"
+    return if (displayOn) false else null
 }
 
 private fun parseBooleanField(text: String, name: String): Boolean? =
@@ -138,20 +116,6 @@ private fun parseTokenField(text: String, name: String): String? =
         .find(text)
         ?.groupValues
         ?.getOrNull(1)
-
-private fun parseDeviceLockedToken(text: String): Boolean? {
-    val raw = Regex("""\bdeviceLocked=(0|1|true|false)\b""", RegexOption.IGNORE_CASE)
-        .find(text)
-        ?.groupValues
-        ?.getOrNull(1)
-        ?.lowercase()
-        ?: return null
-    return when (raw) {
-        "1", "true" -> true
-        "0", "false" -> false
-        else -> null
-    }
-}
 
 private val DISPLAY_POWER_STATE_REGEX =
     Regex("""Display Power:\s*state=([A-Za-z0-9_]+)""", RegexOption.IGNORE_CASE)

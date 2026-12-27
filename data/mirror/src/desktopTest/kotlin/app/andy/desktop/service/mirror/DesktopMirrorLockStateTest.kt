@@ -10,6 +10,7 @@ import app.andy.service.MirrorFrame
 import app.andy.service.MirrorInput
 import app.andy.service.MirrorRendererMode
 import app.andy.service.MirrorVideoConfig
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -84,6 +85,46 @@ class DesktopMirrorLockStateTest {
         }
     }
 
+    @Test
+    fun screenOnLockScreenStaysVisibleInsteadOfPublishingLockedState() = runBlocking {
+        val policyQueries = AtomicInteger(0)
+        val runner = CommandRunner { command, _ ->
+            if (command.contains("dumpsys") && command.contains("policy")) {
+                policyQueries.incrementAndGet()
+                CommandResult.success(SCREEN_ON_LOCKED_POLICY)
+            } else {
+                CommandResult.failure("stub")
+            }
+        }
+        val engine = DesktopMirrorEngine(
+            runner = runner,
+            devices = StubDeviceService(adb = "/usr/bin/true"),
+            lockStatePollMillis = 25L,
+        )
+        try {
+            val result = engine.connect(
+                serial = "device-lockscreen-test",
+                config = MirrorVideoConfig(rendererMode = MirrorRendererMode.Legacy),
+            )
+            assertTrue(result.isSuccess, result.stderr)
+            withTimeout(5_000) { engine.session.first { it != null } }
+
+            val redPixel = 0xffff0000.toInt()
+            engine.frames.value = MirrorFrame(4, 4, IntArray(16) { redPixel }, frameNumber = 10)
+            withTimeout(5_000) {
+                while (policyQueries.get() < 3) delay(10)
+            }
+
+            assertFalse(engine.session.value?.deviceLocked ?: true)
+            assertTrue(
+                engine.frames.value.argb.all { it == redPixel },
+                "A screen-on lock screen must keep streaming instead of wiping pixels",
+            )
+        } finally {
+            engine.disconnect(immediate = true)
+        }
+    }
+
     private class StubDeviceService(private val adb: String) : DeviceService {
         override suspend fun discoverSdk(): SdkDiscovery = SdkDiscovery(
             sdkPath = null,
@@ -115,6 +156,19 @@ class DesktopMirrorLockStateTest {
                 bootCompleted=true
                 screenState=SCREEN_STATE_OFF
                 interactiveState=INTERACTIVE_STATE_SLEEP
+        """.trimIndent()
+
+        val SCREEN_ON_LOCKED_POLICY = """
+            mKeyguardDelegate:
+              KeyguardServiceDelegate
+                showing=true
+                inputRestricted=true
+                systemIsReady=true
+                deviceHasKeyguard=true
+                enabled=true
+                bootCompleted=true
+                screenState=SCREEN_STATE_ON
+                interactiveState=INTERACTIVE_STATE_AWAKE
         """.trimIndent()
 
         val UNLOCKED_POLICY = """

@@ -157,10 +157,10 @@ fun MirrorFrameContent(mirror: MirrorEngine, resetKey: Any?, content: @Composabl
     // While main content (e.g. chat) is scrolling, drop the hold so Metal is not fighting Skia.
     val contentScrollBusy = ContentScrollBusyRegistry.anyBusy
     val mirrorSession by mirror.session.collectAsState()
-    val deviceLocked = mirrorSession?.deviceLocked == true
+    val displayOff = mirrorSession?.deviceLocked == true
     // Hide the inline overlay immediately; acquire/release still has a handoff grace that would
-    // leave Metal painting through the first half-second of a scroll gesture or after locking.
-    MirrorPresentationVisibilityEffect(visible = !contentScrollBusy && !deviceLocked, enabled = true)
+    // leave Metal painting through the first half-second of a scroll gesture or when the display turns off.
+    MirrorPresentationVisibilityEffect(visible = !contentScrollBusy && !displayOff, enabled = true)
     DisposableEffect(mirror, contentScrollBusy) {
         if (contentScrollBusy) {
             onDispose { }
