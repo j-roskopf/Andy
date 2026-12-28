@@ -256,6 +256,45 @@ class AgentSubagentsTest {
     }
 
     @Test
+    fun doesNotPairSameNameResultWhenParallelCallsOutstanding() {
+        val events = listOf(
+            AgentEvent.ToolCall(
+                atMillis = 100,
+                toolName = "spawn_agent",
+                summary = "agent_type=explorer, message=Audit backend",
+                detail = """{"agent_type":"explorer","message":"Audit backend"}""",
+                toolCallId = "call-backend",
+                state = AgentToolState.InProgress,
+            ),
+            AgentEvent.ToolCall(
+                atMillis = 200,
+                toolName = "spawn_agent",
+                summary = "agent_type=explorer, message=Audit frontend",
+                detail = """{"agent_type":"explorer","message":"Audit frontend"}""",
+                toolCallId = "call-frontend",
+                state = AgentToolState.InProgress,
+            ),
+            AgentEvent.ToolResult(
+                atMillis = 300,
+                toolName = "spawn_agent",
+                summary = "Frontend audit result",
+                detail = "Frontend audit result",
+                isError = false,
+            ),
+        )
+
+        val summary = AgentSubagents.collect(events, knownTasks = emptyList(), currentTaskId = "task-parent")
+
+        assertEquals(2, summary.totalCount)
+        val backend = summary.entries.first { it.id == "call-backend" }
+        assertEquals(SubagentStatus.Running, backend.status)
+        assertNull(backend.output)
+        val frontend = summary.entries.first { it.id == "call-frontend" }
+        assertEquals(SubagentStatus.Running, frontend.status)
+        assertNull(frontend.output)
+    }
+
+    @Test
     fun ignoresNonSpawnToolCalls() {
         val events = listOf(
             AgentEvent.ToolCall(atMillis = 1, toolName = "Read", summary = "src/Main.kt", detail = "src/Main.kt"),

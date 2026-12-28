@@ -114,10 +114,23 @@ object AgentSubagents {
             .filter { AgentSpawnPresentation.isAgentSpawn(it.toolName, it.summary, it.detail) }
 
         var unpairedCallCount = spawnCalls.size
+        val unpairedByName = spawnCalls
+            .groupingBy { it.toolName.lowercase() }
+            .eachCount()
+            .toMutableMap()
         spawnCalls.forEachIndexed { index, call ->
-            val resultIndex = pairResultIndex(call, unmatchedResults, unpairedCallCount)
+            val nameKey = call.toolName.lowercase()
+            val resultIndex = pairResultIndex(
+                call = call,
+                results = unmatchedResults,
+                unpairedCallCount = unpairedCallCount,
+                unpairedSameNameCount = unpairedByName[nameKey] ?: 0,
+            )
             val pairedResult = if (resultIndex != null) unmatchedResults.removeAt(resultIndex) else null
-            if (pairedResult != null) unpairedCallCount--
+            if (pairedResult != null) {
+                unpairedCallCount--
+                unpairedByName[nameKey] = (unpairedByName[nameKey] ?: 1) - 1
+            }
 
             val combinedSummary = listOf(call.summary, pairedResult?.summary.orEmpty())
                 .filter { it.isNotBlank() }
@@ -263,11 +276,14 @@ object AgentSubagents {
         call: AgentEvent.ToolCall,
         results: List<AgentEvent.ToolResult>,
         unpairedCallCount: Int,
+        unpairedSameNameCount: Int,
     ): Int? {
         val nameMatches = results.indices.filter { index ->
             results[index].toolName.equals(call.toolName, ignoreCase = true)
         }
-        if (nameMatches.size == 1) return nameMatches.single()
+        // Same-name spawn calls can finish out of order, so only trust a sole name match when
+        // no other call with that tool name is still awaiting a result.
+        if (nameMatches.size == 1 && unpairedSameNameCount == 1) return nameMatches.single()
         // Only fall back to a lone unnamed result when this is the sole spawn call still lacking a
         // result. Never pair a result with a different known tool name or guess between multiple
         // outstanding calls, which would cross-link parallel spawn calls.
