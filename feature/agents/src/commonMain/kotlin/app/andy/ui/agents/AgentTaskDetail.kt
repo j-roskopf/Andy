@@ -630,28 +630,53 @@ fun AgentTaskDetail(
         if (task.goal == null) goalEditorOpen = false
     }
 
+    /** Runs [action] immediately, or asks before discarding unsaved edits in the file preview pane. */
+    fun withPreviewDraftGuard(action: () -> Unit) {
+        val preview = filePreviewPane
+        if (preview == null || preview.draft == null || preview.draft == preview.document?.content) {
+            action()
+            return
+        }
+        pendingConfirmation = PendingConfirmation(
+            title = "Discard unsaved changes?",
+            message = "Switching side panes will discard your unsaved edits to ${preview.requestedPath.substringAfterLast('/').substringAfterLast('\\')}.",
+            confirmLabel = "Discard",
+        ) {
+            filePreviewPane = null
+            action()
+        }
+    }
+
     fun openToolFile(content: ToolCallFileContent) {
-        filePreviewPane = null
-        toolSidePane = AgentToolSidePaneState.SingleFile(diffFromToolCallFileContent(content))
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.SingleFile(diffFromToolCallFileContent(content))
+        }
     }
 
     fun openFileChangesReview(change: AgentEvent.FileChanges) {
-        filePreviewPane = null
-        toolSidePane = AgentToolSidePaneState.FileChangesReview(change.snapshot)
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.FileChangesReview(change.snapshot)
+        }
     }
 
     fun toggleSubagentsPane() {
-        filePreviewPane = null
-        toolSidePane = if (toolSidePane is AgentToolSidePaneState.Subagents) {
-            null
-        } else {
-            AgentToolSidePaneState.Subagents(selectedId = null)
+        if (filePreviewPane == null && toolSidePane is AgentToolSidePaneState.Subagents) {
+            toolSidePane = null
+            return
+        }
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.Subagents(selectedId = null)
         }
     }
 
     fun openSubagent(subagentId: String) {
-        filePreviewPane = null
-        toolSidePane = AgentToolSidePaneState.Subagents(selectedId = subagentId)
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.Subagents(selectedId = subagentId)
+        }
     }
 
     fun requestUndoFileChanges(change: AgentEvent.FileChanges) {
