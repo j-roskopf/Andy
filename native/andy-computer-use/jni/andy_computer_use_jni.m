@@ -26,12 +26,9 @@ static id g_hide_observer = nil;
 static id g_terminate_observer = nil;
 
 static pthread_mutex_t g_frontmost_lock = PTHREAD_MUTEX_INITIALIZER;
-static BOOL g_frontmost_initialized = NO;
-static BOOL g_main_setup_timed_out = NO;
 static pid_t g_frontmost_pid = 0;
 static NSString *g_frontmost_name = nil;
 static NSString *g_frontmost_bundle = nil;
-static dispatch_group_t g_main_setup_group = nil;
 
 static void update_frontmost_from_app(NSRunningApplication *app) {
     pid_t pid = app ? app.processIdentifier : 0;
@@ -41,7 +38,6 @@ static void update_frontmost_from_app(NSRunningApplication *app) {
     g_frontmost_pid = pid;
     g_frontmost_name = name;
     g_frontmost_bundle = bundle;
-    g_frontmost_initialized = YES;
     pthread_mutex_unlock(&g_frontmost_lock);
 }
 
@@ -53,7 +49,6 @@ static void ensure_globals(void) {
         if (g_event_source != NULL) {
             CGEventSourceSetUserData(g_event_source, kAndyEventTag);
         }
-        g_main_setup_group = dispatch_group_create();
         void (^setupMainThread)(void) = ^{
             /* Reject our own injected events so the agent cannot drive Andy's UI. */
             g_local_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskAny
@@ -98,46 +93,40 @@ static void ensure_globals(void) {
         if ([NSThread isMainThread]) {
             setupMainThread();
         } else {
-            dispatch_group_async(g_main_setup_group, dispatch_get_main_queue(), setupMainThread);
+            dispatch_async(dispatch_get_main_queue(), setupMainThread);
         }
     });
 }
 
-static void snapshot_frontmost_app(pid_t *outPid, NSString * __autoreleasing *outName, NSString * __autoreleasing *outBundle) {
+/*
+ * Freshly reads NSWorkspace.frontmostApplication on the main thread so pending activation
+ * notifications cannot leave a stale cached pid in front of synthetic input checks. Bounded to
+ * 50 ms off-main and fails closed (returns NO) rather than serving a possibly stale cache.
+ */
+static BOOL snapshot_frontmost_app(pid_t *outPid, NSString * __autoreleasing *outName, NSString * __autoreleasing *outBundle) {
     ensure_globals();
-    pthread_mutex_lock(&g_frontmost_lock);
-    BOOL initialized = g_frontmost_initialized;
-    BOOL timedOut = g_main_setup_timed_out;
-    pthread_mutex_unlock(&g_frontmost_lock);
-
-    if (!initialized) {
-        if ([NSThread isMainThread]) {
-            update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
-        } else if (!timedOut && g_main_setup_group != nil) {
-            long rc = dispatch_group_wait(g_main_setup_group, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC));
-            if (rc != 0) {
-                pthread_mutex_lock(&g_frontmost_lock);
-                g_main_setup_timed_out = YES;
-                pthread_mutex_unlock(&g_frontmost_lock);
+    if ([NSThread isMainThread]) {
+        update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+    } else {
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @autoreleasepool {
+                update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
             }
+            dispatch_semaphore_signal(sem);
+        });
+        long rc = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC));
+        if (rc != 0) {
+            return NO;
         }
     }
 
     pthread_mutex_lock(&g_frontmost_lock);
-    if (g_frontmost_initialized) {
-        *outPid = g_frontmost_pid;
-        *outName = g_frontmost_name ?: @"";
-        *outBundle = g_frontmost_bundle ?: @"";
-        pthread_mutex_unlock(&g_frontmost_lock);
-        return;
-    }
+    *outPid = g_frontmost_pid;
+    *outName = g_frontmost_name ?: @"";
+    *outBundle = g_frontmost_bundle ?: @"";
     pthread_mutex_unlock(&g_frontmost_lock);
-
-    /* Fallback for headless test JVMs where the macOS main runloop is not pumping. */
-    NSRunningApplication *frontmost = [[NSWorkspace sharedWorkspace] frontmostApplication];
-    *outPid = frontmost ? frontmost.processIdentifier : 0;
-    *outName = frontmost.localizedName ?: @"";
-    *outBundle = frontmost.bundleIdentifier ?: @"";
+    return YES;
 }
 
 static NSString *ax_str(AXUIElementRef el, CFStringRef attr) {
@@ -844,8 +833,9 @@ static pid_t find_app_pid(NSString *appName) {
  * Focused application + whether its focused control is a secure field. Used to keep synthetic
  * (coordinate / focus) input inside the armed scope instead of trusting global focus.
  *
- * Resolves the frontmost app from NSWorkspace notifications (on the main thread) and queries
- * AXUIElementCreateApplication(pid) only for external PIDs. Calling AXUIElementCopyAttributeValue
+ * Resolves the frontmost app on the main thread (bounded 50 ms refresh, failing closed with an
+ * error when the main queue cannot respond) and queries AXUIElementCreateApplication(pid) only
+ * for external PIDs. Calling AXUIElementCopyAttributeValue
  * on the system-wide element or our own PID from a background thread causes macOS HIServices to
  * synchronously re-enter AppKit/AWT accessibility callbacks on the calling thread with AppKit
  * Thread's cached JNIEnv*, corrupting HotSpot's per-thread W^X state on Apple Silicon (SIGBUS).
@@ -859,9 +849,8 @@ Java_app_andy_desktop_service_computeruse_MacOsComputerUseNative_nativeFocusedAp
         pid_t pid = 0;
         NSString *name = @"";
         NSString *bundle = @"";
-        snapshot_frontmost_app(&pid, &name, &bundle);
-        if (pid <= 0) {
-            return (*env)->NewStringUTF(env, "{\"error\":\"no-focus\"}");
+        if (!snapshot_frontmost_app(&pid, &name, &bundle) || pid <= 0) {
+            return (*env)->NewStringUTF(env, "{\"error\":\"focus-unavailable\"}");
         }
         if (pid == selfPid) {
             NSString *json = [NSString stringWithFormat:
