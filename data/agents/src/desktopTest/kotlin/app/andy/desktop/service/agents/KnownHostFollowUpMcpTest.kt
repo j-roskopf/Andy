@@ -79,6 +79,59 @@ class KnownHostFollowUpMcpTest {
         }
     }
 
+    @Test
+    fun hostHintsSurviveStoreReload() = runBlocking {
+        val root = Files.createTempDirectory("andy-host-store").toFile()
+        val store = DesktopAgentTaskStore(File(root, "agents.db"))
+        val taskId = "chat-host-persisted"
+        val knownHost = KnownHost(
+            token = "buildbox",
+            displayName = "Build Box",
+            sshTarget = "ada@buildbox",
+            address = "100.64.0.5",
+            user = "ada",
+            port = 2222,
+            os = "linux",
+            sources = listOf(KnownHostSource.SavedSsh, KnownHostSource.Tailscale),
+        )
+        val seeded = AgentTask(
+            id = taskId,
+            title = "persisted host",
+            prompt = "deploy to #buildbox",
+            agent = AgentKind.ClaudeCode,
+            cwd = root.absolutePath,
+            originDir = root.absolutePath,
+            status = AgentStatus.Done,
+            attachAndyMcp = true,
+            hostHints = listOf(knownHost),
+            createdAtMillis = 1,
+            startedAtMillis = 2,
+            finishedAtMillis = 3,
+        )
+        store.save(AgentStoreState(tasks = listOf(seeded), legacyTranscriptChatsArchived = true))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val service = DesktopAgentRunService(
+            scope = scope,
+            store = store,
+            locator = AgentCliLocator(),
+            adapters = mapOf(AgentKind.ClaudeCode to ClaudeCodeAdapter()),
+            worktrees = WorktreeManager(File(root, "worktrees")),
+            mcp = FakeMcpServer,
+            workspaceStore = FakeWorkspaceStore,
+            actionConfig = FakeActionConfigStore,
+            enableProbes = false,
+            terminalMode = AgentTerminalMode.DirectPty,
+        )
+        try {
+            val loaded = service.tasks.first { tasks -> tasks.any { it.id == taskId } }.single { it.id == taskId }
+            assertEquals(listOf(knownHost), loaded.hostHints)
+        } finally {
+            runCatching { service.close() }
+            scope.cancel()
+            root.deleteRecursively()
+        }
+    }
+
     private object FakeMcpServer : McpServerService {
         override val status = MutableStateFlow("stopped")
         override val running = MutableStateFlow(false)

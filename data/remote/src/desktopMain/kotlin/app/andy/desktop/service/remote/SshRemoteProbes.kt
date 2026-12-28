@@ -232,7 +232,7 @@ class SshRemoteProbes(
         return sshShell(remote)
     }
 
-    fun sshShell(remoteCommand: String): ExecResult {
+    fun sshShell(remoteCommand: String, timeoutSeconds: Long = 60): ExecResult {
         val cmd = buildList {
             add("ssh")
             addAll(SshProcess.baseOptions(controlPath))
@@ -240,14 +240,35 @@ class SshRemoteProbes(
             add(remoteCommand)
         }
         val process = SshProcess.processBuilder(cmd).redirectErrorStream(false).start()
-        val stdout = process.inputStream.bufferedReader().readText()
-        val stderr = process.errorStream.bufferedReader().readText()
-        val finished = process.waitFor(60, TimeUnit.SECONDS)
-        val code = if (finished) process.exitValue() else {
-            process.destroyForcibly()
-            -1
+        // Drain stdout and stderr concurrently on daemon threads and bound the wait so a hung
+        // remote command cannot block readText() past the timeout.
+        val stdout = StringBuffer()
+        val stderr = StringBuffer()
+        val stdoutReader = Thread({
+            runCatching { process.inputStream.bufferedReader().use { stdout.append(it.readText()) } }
+        }, "andy-ssh-stdout").apply { isDaemon = true }
+        val stderrReader = Thread({
+            runCatching { process.errorStream.bufferedReader().use { stderr.append(it.readText()) } }
+        }, "andy-ssh-stderr").apply { isDaemon = true }
+        return try {
+            runCatching { process.outputStream.close() }
+            stdoutReader.start()
+            stderrReader.start()
+            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            val code = if (finished) {
+                process.exitValue()
+            } else {
+                process.destroyForcibly()
+                process.waitFor(1, TimeUnit.SECONDS)
+                -1
+            }
+            stdoutReader.join(2_000)
+            stderrReader.join(2_000)
+            ExecResult(code, stdout.toString(), stderr.toString())
+        } finally {
+            runCatching { process.inputStream.close() }
+            runCatching { process.errorStream.close() }
         }
-        return ExecResult(code, stdout, stderr)
     }
 
     /**
@@ -266,7 +287,7 @@ class SshRemoteProbes(
             if [ -z "${'$'}TS" ] && [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale; fi
             if [ -n "${'$'}TS" ]; then "${'$'}TS" status --json 2>/dev/null || true; fi
         """.trimIndent()
-        val result = sshShell(script)
+        val result = sshShell(script, timeoutSeconds = 15)
         if (result.exitCode != 0 && result.stdout.isBlank()) return@withContext emptyList()
         parseRemoteKnownHostProbeOutput(result.stdout)
     }

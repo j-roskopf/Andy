@@ -18,6 +18,8 @@ import app.andy.model.AgentSandboxMode
 import app.andy.model.AgentSkill
 import app.andy.model.AgentTask
 import app.andy.model.AgentStatus
+import app.andy.model.KnownHost
+import app.andy.model.KnownHostSource
 import app.andy.model.LegacyStatusMigration
 import app.andy.model.migrateLegacyTaskStatus
 import app.andy.model.AgentUserInputOption
@@ -295,6 +297,7 @@ internal data class AgentTaskDto(
     val attachments: List<AgentAttachmentDto> = emptyList(),
     val skillNames: List<String> = emptyList(),
     val skillPaths: List<String> = emptyList(),
+    val hostHints: List<KnownHostDto> = emptyList(),
     val goal: String = "",
     val queuedFollowUps: List<AgentQueuedFollowUpDto> = emptyList(),
     /** Kept while migrating the first queue implementation's single saved item. */
@@ -594,6 +597,40 @@ internal fun AgentAttachment.toDto(): AgentAttachmentDto = AgentAttachmentDto(
 )
 
 @Serializable
+internal data class KnownHostDto(
+    val token: String,
+    val displayName: String = "",
+    val sshTarget: String,
+    val address: String? = null,
+    val user: String? = null,
+    val port: Int? = null,
+    val os: String? = null,
+    val sources: List<String> = emptyList(),
+)
+
+internal fun KnownHostDto.toModel(): KnownHost = KnownHost(
+    token = token,
+    displayName = displayName.ifBlank { token },
+    sshTarget = sshTarget,
+    address = address,
+    user = user,
+    port = port,
+    os = os,
+    sources = sources.mapNotNull { name -> KnownHostSource.entries.firstOrNull { it.name == name } },
+)
+
+internal fun KnownHost.toDto(): KnownHostDto = KnownHostDto(
+    token = token,
+    displayName = displayName,
+    sshTarget = sshTarget,
+    address = address,
+    user = user,
+    port = port,
+    os = os,
+    sources = sources.map { it.name },
+)
+
+@Serializable
 internal data class AgentThreadChangeSnapshotDto(
     val files: List<AgentFileChangeDto> = emptyList(),
     val diffs: List<AgentFileDiffDto> = emptyList(),
@@ -723,6 +760,7 @@ internal fun AgentTaskDto.toModel(scrollbackFile: (String) -> File): AgentTask? 
         skills = skillNames.zip(skillPaths).filter { (_, path) -> path.isNotBlank() }.map { (name, path) ->
             AgentSkill(name = name, description = "", path = path)
         },
+        hostHints = hostHints.map { it.toModel() },
         goal = goal.takeIf { it.isNotBlank() },
         queuedFollowUps = queuedFollowUps.mapNotNull { queued ->
             queued.text.takeIf {
@@ -861,6 +899,7 @@ internal fun AgentStoreState.toFileDto(): AgentsFileDto = AgentsFileDto(
             attachments = task.attachments.map { it.toDto() },
             skillNames = task.skills.map { it.name },
             skillPaths = task.skills.map { it.path },
+            hostHints = task.hostHints.map { it.toDto() },
             goal = task.goal.orEmpty(),
             queuedFollowUps = task.queuedFollowUps.map { queued ->
                 AgentQueuedFollowUpDto(

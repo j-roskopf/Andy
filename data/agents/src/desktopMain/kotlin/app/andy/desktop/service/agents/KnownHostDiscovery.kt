@@ -391,20 +391,33 @@ fun mergeKnownHosts(
     }
 }
 
-private fun findTailscaleBinary(): String? {
-    val candidates = listOf(
-        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-        "/opt/homebrew/bin/tailscale",
-        "/usr/local/bin/tailscale",
-        "/usr/bin/tailscale",
-    )
-    val pathDirs = System.getenv("PATH").orEmpty().split(File.pathSeparatorChar)
+internal fun findTailscaleBinary(
+    isWindows: Boolean = System.getProperty("os.name").contains("win", ignoreCase = true),
+    pathEnv: String? = System.getenv("PATH"),
+    programFiles: String? = System.getenv("ProgramFiles"),
+): String? {
+    val candidates = buildList {
+        add("/Applications/Tailscale.app/Contents/MacOS/Tailscale")
+        add("/opt/homebrew/bin/tailscale")
+        add("/usr/local/bin/tailscale")
+        add("/usr/bin/tailscale")
+        if (isWindows) {
+            programFiles?.takeIf { it.isNotBlank() }?.let {
+                add(File(it, "Tailscale/tailscale.exe").path)
+            }
+            add("C:\\Program Files\\Tailscale\\tailscale.exe")
+        }
+    }
+    val exeNames = if (isWindows) listOf("tailscale.exe", "tailscale") else listOf("tailscale")
+    val pathDirs = pathEnv.orEmpty().split(File.pathSeparatorChar)
     for (dir in pathDirs) {
         if (dir.isBlank()) continue
-        val f = File(dir, "tailscale")
-        if (f.isFile && f.canExecute()) return f.absolutePath
+        for (name in exeNames) {
+            val f = File(dir, name)
+            if (f.isFile && f.canExecute()) return f.absolutePath
+        }
     }
-    return candidates.firstOrNull { File(it).let { f -> f.isFile && f.canExecute() } }
+    return candidates.firstOrNull { path -> File(path).let { f -> f.isFile && f.canExecute() } }
 }
 
 private fun readLocalTailscaleStatusJson(): String? {

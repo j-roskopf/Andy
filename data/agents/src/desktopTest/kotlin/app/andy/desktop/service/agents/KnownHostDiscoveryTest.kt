@@ -257,4 +257,22 @@ class KnownHostDiscoveryTest {
             .start()
         assertEquals("""{"ok":true}""", readProcessStdoutBounded(process, timeoutSeconds = 5))
     }
+    @Test
+    fun findTailscaleBinaryFindsWindowsExeOnPath() {
+        val dir = Files.createTempDirectory("tailscale-path-test").toFile()
+        try {
+            val exe = File(dir, "tailscale.exe").apply {
+                writeText("stub")
+                setExecutable(true)
+            }
+            val found = findTailscaleBinary(
+                isWindows = true,
+                pathEnv = dir.absolutePath,
+                programFiles = null,
+            )
+            assertEquals(exe.absolutePath, found)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
