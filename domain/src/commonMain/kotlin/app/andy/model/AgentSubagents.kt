@@ -44,6 +44,11 @@ data class SubagentEntry(
 
 data class SubagentSummary(
     val entries: List<SubagentEntry>,
+    /**
+     * Spawn results that could not be unambiguously matched to one outstanding spawn call.
+     * Kept out of [entries] so agent counts stay accurate while their output remains visible.
+     */
+    val unpairedResults: List<SubagentEntry> = emptyList(),
 ) {
     val totalCount: Int get() = entries.size
     val isEmpty: Boolean get() = entries.isEmpty()
@@ -180,7 +185,16 @@ object AgentSubagents {
             }
         }
 
-        return SubagentSummary(entries = entries)
+        val unpairedResultEntries = unmatchedResults
+            .mapIndexed { index, result -> index to result }
+            .filter { (_, result) ->
+                val resultTaskId = AgentSpawnPresentation.parse(result.toolName, result.summary, result.detail).taskId
+                // If a child chat entry already represents this task, its status/output is already shown.
+                resultTaskId == null || resultTaskId !in seenIds
+            }
+            .map { (index, result) -> entryFromUnpairedResult(result, index) }
+
+        return SubagentSummary(entries = entries, unpairedResults = unpairedResultEntries)
     }
 
     fun statusOf(task: AgentTask): SubagentStatus = when {
@@ -269,6 +283,29 @@ object AgentSubagents {
             startedAtMillis = call.startedAtMillis ?: call.atMillis,
             endedAtMillis = call.endedAtMillis ?: pairedResult?.atMillis,
             toolCallId = call.toolCallId,
+        )
+    }
+
+    private fun entryFromUnpairedResult(
+        result: AgentEvent.ToolResult,
+        index: Int,
+    ): SubagentEntry {
+        val parsed = AgentSpawnPresentation.parse(result.toolName, result.summary, result.detail)
+        val text = result.detail.trim().takeIf { it.isNotBlank() }
+            ?: result.summary.trim()
+        return SubagentEntry(
+            id = "result-$index-${result.atMillis}",
+            name = parsed.name.ifBlank { result.toolName?.trim().orEmpty().ifBlank { "Subagent result" } },
+            type = parsed.type,
+            instructionsPreview = parsed.instructions.ifBlank { firstMeaningfulLine(result.summary) },
+            instructions = parsed.instructions,
+            output = text.takeIf { it.isNotBlank() && !result.isError },
+            rawDetail = result.detail.trim().takeIf { it.isNotBlank() },
+            status = if (result.isError) SubagentStatus.Failed else SubagentStatus.Done,
+            errorMessage = if (result.isError) text.ifBlank { "Subagent failed" } else null,
+            startedAtMillis = null,
+            endedAtMillis = result.atMillis,
+            toolCallId = null,
         )
     }
 

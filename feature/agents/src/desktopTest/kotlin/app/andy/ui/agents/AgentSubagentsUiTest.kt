@@ -237,6 +237,68 @@ class AgentSubagentsUiTest {
             assertEquals("call-archimedes", openedSubagentId)
         }
 
+    @Test
+    fun unpairedParallelResultStaysVisibleWithoutChangingAgentCount() =
+        runSubagentsUiTest {
+            val events = listOf(
+                AgentEvent.ToolCall(
+                    atMillis = 100,
+                    toolName = "spawn_agent",
+                    summary = "agent_type=explorer, message=Audit backend",
+                    detail = """{"agent_type":"explorer","message":"Audit backend"}""",
+                    toolCallId = "call-backend",
+                    state = AgentToolState.InProgress,
+                ),
+                AgentEvent.ToolCall(
+                    atMillis = 200,
+                    toolName = "spawn_agent",
+                    summary = "agent_type=explorer, message=Audit frontend",
+                    detail = """{"agent_type":"explorer","message":"Audit frontend"}""",
+                    toolCallId = "call-frontend",
+                    state = AgentToolState.InProgress,
+                ),
+                AgentEvent.ToolResult(
+                    atMillis = 300,
+                    toolName = "spawn_agent",
+                    summary = "Completed audit summary",
+                    detail = "Frontend audit finished with no critical issues.",
+                    isError = false,
+                ),
+            )
+            val summary = AgentSubagents.collect(events, emptyList(), currentTaskId = "task-parent")
+            val resultId = summary.unpairedResults.single().id
+            var selectedId by mutableStateOf<String?>(null)
+
+            setContent {
+                AndyTheme {
+                    SubagentsSidePane(
+                        summary = summary,
+                        selectedSubagentId = selectedId,
+                        onSelectSubagent = { selectedId = it },
+                        onClose = {},
+                        knownTasks = emptyList(),
+                        modifier = Modifier.width(380.dp).fillMaxHeight(),
+                    )
+                }
+            }
+            waitForIdle()
+
+            onNodeWithText("2 agents", substring = true).assertIsDisplayed()
+            onNodeWithTag("subagent-row-call-backend").assertIsDisplayed()
+            onNodeWithTag("subagent-row-call-frontend").assertIsDisplayed()
+            onNodeWithText("Unmatched results").assertIsDisplayed()
+            onNodeWithTag("subagent-row-$resultId").assertIsDisplayed()
+
+            onNodeWithTag("subagent-row-$resultId").performClick()
+            waitForIdle()
+
+            onNodeWithTag("subagent-detail-$resultId").assertIsDisplayed()
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithText("Frontend audit finished with no critical issues.", substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+
     /** Some existing async service tests can leave one failure queued in coroutines-test. */
     private fun runSubagentsUiTest(block: ComposeUiTest.() -> Unit) {
         try {

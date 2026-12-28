@@ -144,6 +144,7 @@ class AgentSubagentsTest {
 
         // childRunning matched via tool call, childBlocked added via parentChatTaskId without duplicates
         assertEquals(2, summary.totalCount)
+        assertTrue(summary.unpairedResults.isEmpty())
         assertEquals("2 agents", summary.badgeLabel)
         assertEquals("1 running · 1 needs input", summary.statusHint)
 
@@ -286,12 +287,18 @@ class AgentSubagentsTest {
         val summary = AgentSubagents.collect(events, knownTasks = emptyList(), currentTaskId = "task-parent")
 
         assertEquals(2, summary.totalCount)
+        assertEquals("2 agents", summary.badgeLabel)
         val backend = summary.entries.first { it.id == "call-backend" }
         assertEquals(SubagentStatus.Running, backend.status)
         assertNull(backend.output)
         val frontend = summary.entries.first { it.id == "call-frontend" }
         assertEquals(SubagentStatus.Running, frontend.status)
         assertNull(frontend.output)
+
+        // Ambiguous result is preserved for inspection rather than attached to the wrong agent or dropped.
+        assertEquals(1, summary.unpairedResults.size)
+        assertEquals("Frontend audit result", summary.unpairedResults.single().output)
+        assertEquals(SubagentStatus.Done, summary.unpairedResults.single().status)
     }
 
     @Test

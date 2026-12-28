@@ -228,8 +228,10 @@ internal fun SubagentsSidePane(
     onToolFileOpen: (ToolCallFileContent) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val selectedEntry = remember(summary.entries, selectedSubagentId) {
-        selectedSubagentId?.let { id -> summary.entries.firstOrNull { it.id == id } }
+    val selectedEntry = remember(summary.entries, summary.unpairedResults, selectedSubagentId) {
+        selectedSubagentId?.let { id ->
+            summary.entries.firstOrNull { it.id == id } ?: summary.unpairedResults.firstOrNull { it.id == id }
+        }
     }
     val hasLiveSubagent = remember(summary.entries) {
         summary.entries.any { it.status == SubagentStatus.Running || it.status == SubagentStatus.Queued }
@@ -311,7 +313,7 @@ private fun SubagentsListView(
             OutlinedButton(onClick = onClose) { Text("Close", fontSize = 11.sp) }
         }
 
-        if (summary.isEmpty) {
+        if (summary.isEmpty && summary.unpairedResults.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
                 Text(
                     "No subagents spawned yet",
@@ -332,6 +334,24 @@ private fun SubagentsListView(
                         nowMillis = nowMillis,
                         onClick = { onSelectSubagent(entry) },
                     )
+                }
+                if (summary.unpairedResults.isNotEmpty()) {
+                    item(key = "unpaired-results-header") {
+                        Text(
+                            text = "Unmatched results",
+                            color = TextSecondary,
+                            fontFamily = MonoFont,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(top = 6.dp, start = 2.dp),
+                        )
+                    }
+                    items(summary.unpairedResults, key = { it.id }) { entry ->
+                        SubagentListRow(
+                            entry = entry,
+                            nowMillis = nowMillis,
+                            onClick = { onSelectSubagent(entry) },
+                        )
+                    }
                 }
             }
         }
