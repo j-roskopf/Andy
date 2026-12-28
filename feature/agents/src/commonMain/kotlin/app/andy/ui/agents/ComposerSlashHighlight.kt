@@ -11,14 +11,15 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
+import app.andy.ui.components.AutolinkPattern
+import app.andy.ui.components.InlineCodePattern
+import app.andy.ui.components.MarkdownLinkPattern
+import app.andy.ui.components.trimAutolinkLength
 
 private val COMPOSER_SLASH_TOKEN = Regex("""(?:^|\s)(/([A-Za-z0-9:_-]+))(?=\s|$)""")
 private val COMPOSER_MENTION_TOKEN = Regex("""(?:^|\s)(@(\S+))(?=\s|$)""")
 private val COMPOSER_HOST_TOKEN = Regex("""(?:^|\s)(#([A-Za-z0-9._@:-]+))(?=$|\s|[.,;:!?)\]}'">])""")
 
-private val COMPOSER_INLINE_CODE = Regex("""`([^`\n]+)`""")
-private val COMPOSER_MD_LINK = Regex("""\[([^\]\n]+)]\(((?:[^\s()]|\((?:[^\s()]|\([^\s()]*\))*\))+)\)""")
-private val COMPOSER_AUTOLINK = Regex("""https?://[^\s<>\]]+""", RegexOption.IGNORE_CASE)
 private val COMPOSER_BOLD = Regex("""\*\*([^*\n]+)\*\*""")
 /** Single-asterisk emphasis; rejects whitespace-flanking so `**bold**, *italic*` stays two spans. */
 private val COMPOSER_ITALIC = Regex("""\*(?!\s)([^*\n]+?)(?<!\s)\*""")
@@ -262,7 +263,7 @@ private fun AnnotatedString.Builder.applyComposerMarkdownStyles(
     }
 
     // Fence code first so emphasis / links inside backticks stay plain.
-    COMPOSER_INLINE_CODE.findAll(text).forEach { match ->
+    InlineCodePattern.findAll(text).forEach { match ->
         val start = match.range.first
         val end = match.range.last + 1
         styleRange(
@@ -276,7 +277,7 @@ private fun AnnotatedString.Builder.applyComposerMarkdownStyles(
         )
     }
 
-    COMPOSER_MD_LINK.findAll(text).forEach { match ->
+    MarkdownLinkPattern.findAll(text).forEach { match ->
         val fullStart = match.range.first
         val fullEnd = match.range.last + 1
         if (!free(fullStart, fullEnd)) return@forEach
@@ -294,7 +295,7 @@ private fun AnnotatedString.Builder.applyComposerMarkdownStyles(
         mark(fullStart, fullEnd)
     }
 
-    COMPOSER_AUTOLINK.findAll(text).forEach { match ->
+    AutolinkPattern.findAll(text).forEach { match ->
         val rawStart = match.range.first
         val raw = match.value
         val trimmedLen = trimAutolinkLength(raw)
@@ -328,73 +329,3 @@ private fun AnnotatedString.Builder.applyComposerMarkdownStyles(
         styleRange(start, end, SpanStyle(textDecoration = TextDecoration.LineThrough))
     }
 }
-
-/** Drop trailing sentence punctuation commonly glued onto pasted URLs. */
-internal fun trimAutolinkLength(raw: String): Int {
-    var end = raw.length
-    while (end > 0 && raw[end - 1] in ".,;:!?)]}>\"'") end--
-    return end
-}
-
-/**
- * Clickable span for a composer link. [start]/[end] covers the hit target in the
- * raw field text (label for markdown links; the URL for autolinks).
- */
-internal data class ComposerLink(
-    val start: Int,
-    val end: Int,
-    val url: String,
-)
-
-/** Markdown `[label](url)` labels and bare `http(s)://…` autolinks, skipping inline code. */
-internal fun findComposerLinks(text: String): List<ComposerLink> {
-    if (text.isEmpty()) return emptyList()
-    val occupied = BooleanArray(text.length)
-    fun mark(start: Int, end: Int) {
-        for (i in start until end) occupied[i] = true
-    }
-    fun free(start: Int, end: Int): Boolean {
-        if (start < 0 || end > text.length || start >= end) return false
-        for (i in start until end) if (occupied[i]) return false
-        return true
-    }
-
-    COMPOSER_INLINE_CODE.findAll(text).forEach { match ->
-        mark(match.range.first, match.range.last + 1)
-    }
-
-    val links = ArrayList<ComposerLink>()
-    COMPOSER_MD_LINK.findAll(text).forEach { match ->
-        val fullStart = match.range.first
-        val fullEnd = match.range.last + 1
-        if (!free(fullStart, fullEnd)) return@forEach
-        val label = match.groupValues[1]
-        val url = match.groupValues[2]
-        if (!url.startsWith("http://", ignoreCase = true) &&
-            !url.startsWith("https://", ignoreCase = true)
-        ) {
-            mark(fullStart, fullEnd)
-            return@forEach
-        }
-        val labelStart = fullStart + 1
-        val labelEnd = labelStart + label.length
-        links += ComposerLink(labelStart, labelEnd, url)
-        mark(fullStart, fullEnd)
-    }
-    COMPOSER_AUTOLINK.findAll(text).forEach { match ->
-        val rawStart = match.range.first
-        val trimmedLen = trimAutolinkLength(match.value)
-        if (trimmedLen <= 0) return@forEach
-        val end = rawStart + trimmedLen
-        if (!free(rawStart, end)) return@forEach
-        links += ComposerLink(rawStart, end, match.value.take(trimmedLen))
-        mark(rawStart, end)
-    }
-    return links.sortedBy { it.start }
-}
-
-internal fun composerLinkAt(text: String, offset: Int): ComposerLink? {
-    if (offset < 0 || offset >= text.length) return null
-    return findComposerLinks(text).firstOrNull { offset in it.start until it.end }
-}
-

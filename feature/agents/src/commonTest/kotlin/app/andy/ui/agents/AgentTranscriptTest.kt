@@ -8,6 +8,7 @@ import app.andy.model.TranscriptDisplayItem
 import app.andy.model.promptWithSkillHints
 import app.andy.ui.components.ChatBubbleGroup
 import app.andy.ui.components.ChatBubbleSender
+import app.andy.ui.components.ChatFindHighlight
 import app.andy.model.AgentPlanEntry
 import app.andy.model.CONNECTION_STALL_RETRY_PROMPT
 import app.andy.model.coalesceAcpTranscriptEvents
@@ -16,6 +17,8 @@ import app.andy.model.latestPlanHasPendingEntries
 import app.andy.model.planTextFromAcpTranscript
 import app.andy.model.transcriptDisplayItems
 import app.andy.model.withLinkedChildSpawnItems
+import app.andy.ui.theme.Cyan
+import androidx.compose.ui.text.LinkAnnotation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -162,6 +165,64 @@ class AgentTranscriptTest {
         )
         assertEquals("use /compose-expert please", annotated.text)
         assertTrue(annotated.getLinkAnnotations(0, annotated.length).isNotEmpty())
+    }
+
+    @Test
+    fun buildUserMessageWithSkillLinksAnnotatesPastedUrls() {
+        val text = "look at https://example.com/cat.png please"
+        val annotated = buildUserMessageWithSkillLinks(
+            text = text,
+            skills = emptyList(),
+            find = null,
+            onSkillClick = {},
+        )
+        assertEquals(text, annotated.text)
+        val link = annotated.getLinkAnnotations(0, annotated.length).single()
+        assertEquals(text.indexOf("https://"), link.start)
+        assertEquals(text.indexOf(" please"), link.end)
+        assertEquals("https://example.com/cat.png", (link.item as LinkAnnotation.Url).url)
+    }
+
+    @Test
+    fun buildUserMessageWithSkillLinksDimsMarkdownLinkChrome() {
+        val text = "read [the docs](https://example.com/docs) now"
+        val annotated = buildUserMessageWithSkillLinks(
+            text = text,
+            skills = emptyList(),
+            find = null,
+            onSkillClick = {},
+        )
+        assertEquals(text, annotated.text)
+        val link = annotated.getLinkAnnotations(0, annotated.length).single()
+        val labelStart = text.indexOf("the docs")
+        assertEquals(labelStart, link.start)
+        assertEquals(labelStart + "the docs".length, link.end)
+        assertEquals("https://example.com/docs", (link.item as LinkAnnotation.Url).url)
+        val dim = Cyan.copy(alpha = 0.55f)
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start == text.indexOf('[') && it.end == labelStart && it.item.color == dim
+            },
+        )
+        assertTrue(
+            annotated.spanStyles.any {
+                it.start == link.end && it.end == text.length - " now".length && it.item.color == dim
+            },
+        )
+    }
+
+    @Test
+    fun buildUserMessageWithSkillLinksKeepsFindHighlightsWithoutTokens() {
+        val text = "find the needle here"
+        val annotated = buildUserMessageWithSkillLinks(
+            text = text,
+            skills = emptyList(),
+            find = ChatFindHighlight(query = "needle"),
+            onSkillClick = {},
+        )
+        assertEquals(text, annotated.text)
+        val start = text.indexOf("needle")
+        assertTrue(annotated.spanStyles.any { it.start == start && it.end == start + "needle".length })
     }
 
     @Test
