@@ -82,6 +82,10 @@ fun NewChatScreen(
         runtime = runtime,
     )
     val slashToken = remember(prompt) { findActiveSlashToken(prompt) }
+    val hostToken = remember(prompt, slashToken) {
+        if (slashToken == null) findActiveHostToken(prompt) else null
+    }
+    val knownHosts = rememberKnownHosts(client = client, active = hostToken != null)
 
     LaunchedEffect(Unit) {
         runCatching {
@@ -140,7 +144,7 @@ fun NewChatScreen(
                 label = "Prompt",
                 value = prompt,
                 onValueChange = { prompt = it },
-                placeholder = "What should the agent do? Type / for commands",
+                placeholder = "What should the agent do? Type / for commands, # for hosts",
                 singleLine = false,
             )
             if (slashToken != null) {
@@ -149,6 +153,14 @@ fun NewChatScreen(
                     commands = slashCommands,
                     onSelect = { command ->
                         prompt = insertSlashCommand(prompt, slashToken, command.name)
+                    },
+                )
+            } else if (hostToken != null) {
+                HostMentionSuggestions(
+                    query = hostToken.query,
+                    hosts = knownHosts,
+                    onSelect = { selected ->
+                        prompt = insertHostMention(prompt, hostToken, selected.token)
                     },
                 )
             }

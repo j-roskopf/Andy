@@ -109,6 +109,8 @@ import app.andy.model.mergedComposerSlashCommands
 import app.andy.model.AgentSkill
 import app.andy.model.HostFileSaveResult
 import app.andy.model.HostSearchResult
+import app.andy.model.KnownHost
+import app.andy.model.filterKnownHosts
 import app.andy.model.ProjectWorkflowStage
 import app.andy.model.WorkspaceState
 import app.andy.model.AgentTask
@@ -204,6 +206,8 @@ fun AgentTaskDetail(
     modifier: Modifier = Modifier,
     /** False while this pane is retained but not visible (e.g. under [RetainedDestination]). */
     dictationActive: Boolean = true,
+    /** Wrap the follow-up composer controls when the chat pane is too narrow for one row. */
+    wrapComposerControls: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val copyText = rememberCopyText()
@@ -455,7 +459,27 @@ fun AgentTaskDetail(
         roots = listOfNotNull(skillDirectory),
     )
     val mentionMenuOpen = fileMention != null && !skillMenuDismissed
-    LaunchedEffect(slashCommand?.query, slashMenuCount, fileMention?.query, mentionResults.size) {
+    val hostMention = if (slashCommand == null && fileMention == null) {
+        findComposerHostMention(followUp)
+    } else {
+        null
+    }
+    val knownHosts = composerKnownHosts(
+        agentRuns = services.agentRuns,
+        active = hostMention != null,
+    )
+    val matchingHosts = remember(hostMention?.query, knownHosts) {
+        hostMention?.let { filterKnownHosts(knownHosts, it.query) }.orEmpty()
+    }
+    val hostMenuOpen = hostMention != null && !skillMenuDismissed
+    LaunchedEffect(
+        slashCommand?.query,
+        slashMenuCount,
+        fileMention?.query,
+        mentionResults.size,
+        hostMention?.query,
+        matchingHosts.size,
+    ) {
         autocompleteHighlight = 0
     }
     val selectedSkills = remember(followUp, availableSkills) {
@@ -469,6 +493,7 @@ fun AgentTaskDetail(
         agent = runtimeKind,
         availableSkills = availableSkills,
         availableCommands = availableCommands,
+        knownHosts = knownHosts,
     )
 
     fun selectSkill(skill: AgentSkill) {
@@ -497,6 +522,12 @@ fun AgentTaskDetail(
         skillMenuDismissed = true
     }
 
+    fun selectHostMention(host: KnownHost) {
+        val mention = hostMention ?: return
+        followUpValue = insertHostMention(followUp, mention, host)
+        skillMenuDismissed = true
+    }
+
     fun selectSlashAt(index: Int) {
         val commandCount = matchingCommands.size
         if (index < commandCount) {
@@ -508,6 +539,10 @@ fun AgentTaskDetail(
 
     fun selectMentionAt(index: Int) {
         mentionResults.getOrNull(index)?.let(::selectFileMention)
+    }
+
+    fun selectHostAt(index: Int) {
+        matchingHosts.getOrNull(index)?.let(::selectHostMention)
     }
 
     fun submitFollowUp() {
@@ -966,6 +1001,18 @@ fun AgentTaskDetail(
                         activePermissionRequestId = pendingPermissionId,
                         onToolFileOpen = ::openToolFile,
                         onSkillOpen = ::openSkill,
+                        knownHostTokens = remember(knownHosts, task.hostHints) {
+                            buildSet {
+                                knownHosts.forEach { host ->
+                                    add(host.token)
+                                    add(host.sshTarget)
+                                }
+                                task.hostHints.forEach { host ->
+                                    add(host.token)
+                                    add(host.sshTarget)
+                                }
+                            }
+                        },
                         onFileChangesReview = ::openFileChangesReview,
                         onFileChangesUndo = ::requestUndoFileChanges,
                         knownTasks = knownAgentTasks,
@@ -1281,6 +1328,7 @@ fun AgentTaskDetail(
                     ),
                 highlighted = followUpImageDragActive,
                 drawerItems = followUpDrawerItems,
+                wrapBottomControls = wrapComposerControls,
                 contextBar = pinnedGoal?.let { goalText ->
                     {
                         GoalPursuitBar(
@@ -1350,10 +1398,13 @@ fun AgentTaskDetail(
                                             slashCount = slashMenuCount,
                                             mentionOpen = mentionMenuOpen,
                                             mentionCount = mentionResults.size,
+                                            hostOpen = hostMenuOpen,
+                                            hostCount = matchingHosts.size,
                                             highlight = autocompleteHighlight,
                                             onHighlightChange = { autocompleteHighlight = it },
                                             onSelectSlash = ::selectSlashAt,
                                             onSelectMention = ::selectMentionAt,
+                                            onSelectHost = ::selectHostAt,
                                             onDismiss = { skillMenuDismissed = true },
                                         )
                                     ) {
@@ -1468,6 +1519,32 @@ fun AgentTaskDetail(
                                     onClick = { selectFileMention(result) },
                                 ) {
                                     Text(result.relativePath(), color = Cyan, fontFamily = MonoFont, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = hostMenuOpen,
+                            onDismissRequest = { skillMenuDismissed = true },
+                            modifier = Modifier.widthIn(min = 300.dp, max = 460.dp),
+                            properties = PopupProperties(focusable = false),
+                        ) {
+                            Text(
+                                if (matchingHosts.isEmpty()) {
+                                    "no hosts matching #${hostMention?.query.orEmpty()}"
+                                } else {
+                                    "hosts matching #${hostMention?.query.orEmpty()}"
+                                },
+                                color = TextSecondary,
+                                fontFamily = MonoFont,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                            matchingHosts.forEachIndexed { index, host ->
+                                ComposerAutocompleteMenuItem(
+                                    selected = index == autocompleteHighlight,
+                                    onClick = { selectHostMention(host) },
+                                ) {
+                                    ComposerHostMentionMenuContent(host)
                                 }
                             }
                         }

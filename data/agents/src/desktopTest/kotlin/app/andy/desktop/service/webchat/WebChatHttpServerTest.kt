@@ -14,6 +14,8 @@ import app.andy.model.AgentSlashCommand
 import app.andy.model.AgentStatus
 import app.andy.model.AgentTask
 import app.andy.model.AgentTaskDraft
+import app.andy.model.KnownHost
+import app.andy.model.KnownHostSource
 import app.andy.model.AgentUserInputOption
 import app.andy.model.AgentUserInputOrigin
 import app.andy.model.AgentUserInputQuestion
@@ -693,6 +695,38 @@ class WebChatHttpServerTest {
     }
 
     @Test
+    fun hostsEndpointReturnsKnownHostsAndHonorsRefreshQuery() = runBlocking {
+        agents.setKnownHosts(
+            listOf(
+                KnownHost(
+                    token = "otherHost",
+                    displayName = "Other Host",
+                    sshTarget = "alice@other-host",
+                    address = "100.64.0.9",
+                    user = "alice",
+                    port = 2222,
+                    os = "linux",
+                    sources = listOf(KnownHostSource.SavedSsh, KnownHostSource.Tailscale),
+                ),
+            ),
+        )
+        val client = HttpClient(CIO)
+        try {
+            val response = client.get("http://127.0.0.1:$port/api/hosts?refresh=true")
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(true, agents.lastKnownHostsForceRefresh)
+            val body = response.bodyAsText()
+            assertTrue(body.contains("\"token\":\"otherHost\""), body)
+            assertTrue(body.contains("\"sshTarget\":\"alice@other-host\""), body)
+            assertTrue(body.contains("\"port\":2222"), body)
+            assertTrue(body.contains("\"SavedSsh\""), body)
+            assertTrue(body.contains("\"Tailscale\""), body)
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun slashCommandsIncludesNativeGoalForCodex() = runBlocking {
         val client = HttpClient(CIO)
         try {
@@ -1089,6 +1123,18 @@ class WebChatHttpServerTest {
         override val providerModels = _providerModels
         private val _providerDefaults = MutableStateFlow<Map<AgentKind, AgentProviderDefaults>>(emptyMap())
         override val providerDefaults = _providerDefaults
+        private val _knownHosts = MutableStateFlow<List<KnownHost>>(emptyList())
+        override val knownHosts = _knownHosts
+        var lastKnownHostsForceRefresh: Boolean? = null
+
+        fun setKnownHosts(hosts: List<KnownHost>) {
+            _knownHosts.value = hosts
+        }
+
+        override suspend fun loadKnownHosts(forceRefresh: Boolean): List<KnownHost> {
+            lastKnownHostsForceRefresh = forceRefresh
+            return _knownHosts.value
+        }
 
         fun setSkills(skills: List<AgentSkill>) {
             skillsFlow.value = skills

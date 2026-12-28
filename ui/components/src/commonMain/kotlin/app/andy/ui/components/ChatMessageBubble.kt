@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -167,6 +168,19 @@ val ChatBubbleGroupPullUp = 2.dp
 @Composable
 fun ChatBubbleText(
     text: String,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+) {
+    ChatBubbleText(
+        text = AnnotatedString(text),
+        modifier = modifier,
+        emphasized = emphasized,
+    )
+}
+
+@Composable
+fun ChatBubbleText(
+    text: AnnotatedString,
     modifier: Modifier = Modifier,
     emphasized: Boolean = false,
 ) {

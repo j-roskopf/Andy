@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,7 +38,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import app.andy.model.AgentKind
+import app.andy.model.KnownHost
+import app.andy.model.filterKnownHosts
 import app.andy.model.AgentModelCatalog
 import app.andy.model.AgentPickerOption
 import app.andy.model.AgentReasoningEffort
@@ -47,11 +53,17 @@ import app.andy.model.comboReady
 import app.andy.model.isModelBackend
 import app.andy.service.AndyServices
 import app.andy.ui.agents.AgentTaskDetail
+import app.andy.ui.agents.ComposerAutocompleteMenuItem
 import app.andy.ui.agents.ComposerCustomModelId
+import app.andy.ui.agents.ComposerHostMentionMenuContent
 import app.andy.ui.agents.ComposerModelSelection
 import app.andy.ui.agents.ComposerProfileChips
+import app.andy.ui.agents.composerKnownHosts
 import app.andy.ui.agents.composerModelSelection
 import app.andy.ui.agents.composerModelSelectionAfterCatalogUpdate
+import app.andy.ui.agents.findComposerHostMention
+import app.andy.ui.agents.handleComposerAutocompleteKey
+import app.andy.ui.agents.insertHostMention
 import app.andy.ui.agents.rememberComposerSlashHighlight
 import app.andy.ui.agents.composerOpenLinks
 import app.andy.ui.components.ChatComposerLayout
@@ -245,12 +257,34 @@ private fun SideChatStarter(
         }
         val scope = rememberCoroutineScope()
         var draftField by remember { mutableStateOf(TextFieldValue(draft)) }
+        var hostMenuDismissed by remember { mutableStateOf(false) }
+        var hostHighlight by remember { mutableIntStateOf(0) }
         LaunchedEffect(draft) {
             if (draftField.text != draft) draftField = TextFieldValue(draft)
         }
+        val hostMention = findComposerHostMention(draftField.text)
+        val knownHosts = composerKnownHosts(
+            agentRuns = services.agentRuns,
+            active = hostMention != null,
+        )
+        val matchingHosts = remember(hostMention?.query, knownHosts) {
+            hostMention?.let { filterKnownHosts(knownHosts, it.query) }.orEmpty()
+        }
+        val hostMenuOpen = hostMention != null && !hostMenuDismissed
+        LaunchedEffect(hostMention?.query, matchingHosts.size) {
+            hostHighlight = 0
+        }
+        fun selectHostMention(host: KnownHost) {
+            val mention = hostMention ?: return
+            draftField = insertHostMention(draftField.text, mention, host)
+            draft = draftField.text
+            hostMenuDismissed = true
+        }
+        val hostTokens = remember(knownHosts) { knownHosts.mapTo(linkedSetOf()) { it.token } }
         val composerHighlight = rememberComposerSlashHighlight(
             skillNames = emptySet(),
             commandNames = emptySet(),
+            hostTokens = hostTokens,
         )
         ChatComposerLayout(
             modifier = Modifier.fillMaxWidth(),
@@ -269,6 +303,7 @@ private fun SideChatStarter(
                         onValueChange = {
                             draftField = it
                             draft = it.text
+                            hostMenuDismissed = false
                         },
                         enabled = !launching,
                         singleLine = false,
@@ -279,6 +314,25 @@ private fun SideChatStarter(
                             .heightIn(min = 72.dp, max = 180.dp)
                             .composerOpenLinks(draftField.text, draftLayout)
                             .onPreviewKeyEvent { event ->
+                                if (
+                                    handleComposerAutocompleteKey(
+                                        event = event,
+                                        slashOpen = false,
+                                        slashCount = 0,
+                                        mentionOpen = false,
+                                        mentionCount = 0,
+                                        hostOpen = hostMenuOpen,
+                                        hostCount = matchingHosts.size,
+                                        highlight = hostHighlight,
+                                        onHighlightChange = { hostHighlight = it },
+                                        onSelectSlash = {},
+                                        onSelectMention = {},
+                                        onSelectHost = { idx -> matchingHosts.getOrNull(idx)?.let(::selectHostMention) },
+                                        onDismiss = { hostMenuDismissed = true },
+                                    )
+                                ) {
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
                                 if (event.isShiftPressed) return@onPreviewKeyEvent false
@@ -297,6 +351,32 @@ private fun SideChatStarter(
                         onTextLayout = { draftLayout = it },
                         placeholder = { ComposerPlaceholderHint("Ask anything...") },
                     )
+                    DropdownMenu(
+                        expanded = hostMenuOpen,
+                        onDismissRequest = { hostMenuDismissed = true },
+                        modifier = Modifier.widthIn(min = 300.dp, max = 460.dp),
+                        properties = PopupProperties(focusable = false),
+                    ) {
+                        Text(
+                            if (matchingHosts.isEmpty()) {
+                                "no hosts matching #${hostMention?.query.orEmpty()}"
+                            } else {
+                                "hosts matching #${hostMention?.query.orEmpty()}"
+                            },
+                            color = TextSecondary,
+                            fontFamily = MonoFont,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                        matchingHosts.forEachIndexed { index, host ->
+                            ComposerAutocompleteMenuItem(
+                                selected = index == hostHighlight,
+                                onClick = { selectHostMention(host) },
+                            ) {
+                                ComposerHostMentionMenuContent(host)
+                            }
+                        }
+                    }
                 }
             },
             belowInput = if (modelId == ComposerCustomModelId) {

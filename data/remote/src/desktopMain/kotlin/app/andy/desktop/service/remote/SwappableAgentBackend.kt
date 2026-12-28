@@ -18,6 +18,7 @@ import app.andy.model.AgentSkill
 import app.andy.model.AgentSlashCommand
 import app.andy.model.AgentTask
 import app.andy.model.AgentTaskDraft
+import app.andy.model.KnownHost
 import app.andy.model.AgentThreadChangeSnapshot
 import app.andy.model.ProjectAgentProfile
 import app.andy.model.ProjectBuildPairDraft
@@ -72,6 +73,7 @@ class SwappableAgentBackend(
     private val _openRouterKeyPresent = MutableStateFlow(initial.openRouterKeyPresent.value)
     private val _interactiveTerminalTaskIds = MutableStateFlow(initial.interactiveTerminalTaskIds.value)
     private val _attachedTerminalTaskIds = MutableStateFlow(initial.attachedTerminalTaskIds.value)
+    private val _knownHosts = MutableStateFlow(initial.knownHosts.value)
     private val _projects = MutableStateFlow((initial as ProjectWorkflowService).projects.value)
 
     private var mirrorJob: Job? = null
@@ -114,6 +116,7 @@ class SwappableAgentBackend(
         _openRouterKeyPresent.value = backend.openRouterKeyPresent.value
         _interactiveTerminalTaskIds.value = backend.interactiveTerminalTaskIds.value
         _attachedTerminalTaskIds.value = backend.attachedTerminalTaskIds.value
+        _knownHosts.value = backend.knownHosts.value
         _projects.value = workflows.projects.value
         mirrorJob = scope.launch {
             launch { backend.tasks.collectLatest { _tasks.value = it } }
@@ -127,6 +130,7 @@ class SwappableAgentBackend(
             launch { backend.openRouterKeyPresent.collectLatest { _openRouterKeyPresent.value = it } }
             launch { backend.interactiveTerminalTaskIds.collectLatest { _interactiveTerminalTaskIds.value = it } }
             launch { backend.attachedTerminalTaskIds.collectLatest { _attachedTerminalTaskIds.value = it } }
+            launch { backend.knownHosts.collectLatest { _knownHosts.value = it } }
             launch { workflows.projects.collectLatest { _projects.value = it } }
         }
     }
@@ -144,6 +148,7 @@ class SwappableAgentBackend(
     override val localModelBackends: StateFlow<Map<AgentKind, Boolean>> = _localModelBackends.asStateFlow()
     override val interactiveTerminalTaskIds: StateFlow<Set<String>> = _interactiveTerminalTaskIds.asStateFlow()
     override val attachedTerminalTaskIds: StateFlow<Set<String>> = _attachedTerminalTaskIds.asStateFlow()
+    override val knownHosts: StateFlow<List<KnownHost>> = _knownHosts.asStateFlow()
     override val projects: StateFlow<Map<String, ProjectWorkflowState>> = _projects.asStateFlow()
 
     override suspend fun refreshProviderQuotas() = runs().refreshProviderQuotas()
@@ -172,6 +177,9 @@ class SwappableAgentBackend(
         runs().knownSkillNames(directory)
     override fun refreshSkills(agent: AgentKind, directory: String?) =
         runs().refreshSkills(agent, directory)
+    override suspend fun loadKnownHosts(forceRefresh: Boolean): List<KnownHost> =
+        runs().loadKnownHosts(forceRefresh)
+    override fun refreshKnownHosts() = runs().refreshKnownHosts()
     override suspend fun createAndStart(draft: AgentTaskDraft): AgentTask = runs().createAndStart(draft)
     override fun stop(taskId: String) = runs().stop(taskId)
     override fun completeWorkflowRun(taskId: String) = runs().completeWorkflowRun(taskId)

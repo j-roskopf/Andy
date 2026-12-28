@@ -114,6 +114,22 @@ fun ChatScreen(
         taskId = chat?.id?.takeIf { it.isNotBlank() },
     )
     val slashToken = remember(draft) { findActiveSlashToken(draft) }
+    val hostToken = remember(draft, slashToken) {
+        if (slashToken == null) findActiveHostToken(draft) else null
+    }
+    val knownHosts = rememberKnownHosts(client = client, active = hostToken != null)
+    val hostTokenSet = remember(knownHosts) {
+        buildSet {
+            knownHosts.forEach { h ->
+                add(h.token)
+                add(h.sshTarget)
+            }
+        }
+    }
+    val hostTokenColor = mobileHostTokenColor()
+    val composerHostTransformation = remember(hostTokenSet, hostTokenColor) {
+        mobileHostTokenTransformation(hostTokenSet, hostTokenColor)
+    }
     val hasPendingPlanEntries = remember(events) { events.latestPlanHasPendingEntries() }
     val awaitingPlan = chat?.awaitingPlanConfirmation(hasPendingPlanEntries) == true
     val showImplement = chat?.showImplementPlan(hasPendingPlanEntries) == true
@@ -211,7 +227,10 @@ fun ChatScreen(
                     // reverseLayout puts index 0 at the visual bottom — declare newest first.
                     optimistic?.let { text ->
                         item(key = "optimistic") {
-                            TranscriptBubble(ChatEventDto(type = "user", text = text))
+                            TranscriptBubble(
+                                event = ChatEventDto(type = "user", text = text),
+                                hostTokens = hostTokenSet,
+                            )
                         }
                     }
                     items(
@@ -297,7 +316,7 @@ fun ChatScreen(
                                             },
                                         )
                                     }
-                                    else -> TranscriptBubble(event)
+                                    else -> TranscriptBubble(event, hostTokens = hostTokenSet)
                                 }
                             }
                         }
@@ -444,6 +463,15 @@ fun ChatScreen(
                 },
                 modifier = Modifier.padding(horizontal = AndySpace.Space3),
             )
+        } else if (hostToken != null) {
+            HostMentionSuggestions(
+                query = hostToken.query,
+                hosts = knownHosts,
+                onSelect = { selected ->
+                    draft = insertHostMention(draft, hostToken, selected.token)
+                },
+                modifier = Modifier.padding(horizontal = AndySpace.Space3),
+            )
         }
 
         Column(
@@ -453,7 +481,7 @@ fun ChatScreen(
                 .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
         ) {
             ChatComposerFrame(
-                highlighted = slashToken != null,
+                highlighted = slashToken != null || hostToken != null,
                 contentPadding = PaddingValues(horizontal = AndySpace.Space3, vertical = AndySpace.Space2),
             ) {
                 TextField(
@@ -467,7 +495,7 @@ fun ChatScreen(
                             if (awaitingPlan) {
                                 "Refine the plan…"
                             } else {
-                                "Follow up… Type / for commands"
+                                "Follow up… Type / for commands, # for hosts"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             fontFamily = DisplayFont,
@@ -483,6 +511,7 @@ fun ChatScreen(
                     maxLines = 6,
                     chromeStyle = FieldChromeStyle.Borderless,
                     shape = AndyShape.Interactive,
+                    visualTransformation = composerHostTransformation,
                 )
                 ComposerToolbarRow(
                     leading = {},
@@ -731,8 +760,12 @@ private fun ActivityRow(
 }
 
 @Composable
-private fun TranscriptBubble(event: ChatEventDto) {
+private fun TranscriptBubble(
+    event: ChatEventDto,
+    hostTokens: Set<String> = emptySet(),
+) {
     val tokens = andyTokens()
+    val hostColor = mobileHostTokenColor()
     val message = event.text.ifBlank {
         when (event.type) {
             "permission-resolved" -> "Permission ${if (event.allowed == true) "allowed" else "rejected"}"
@@ -741,7 +774,10 @@ private fun TranscriptBubble(event: ChatEventDto) {
     }
     when (event.type) {
         "user" -> ChatMessageBubble(sender = ChatBubbleSender.User) {
-            ChatBubbleText(message)
+            val annotated = remember(message, hostTokens, hostColor) {
+                annotateMobileHostTokens(message, hostTokens, hostColor)
+            }
+            ChatBubbleText(annotated)
         }
         "thinking" -> ChatMessageBubble(sender = ChatBubbleSender.Assistant) {
             Text(

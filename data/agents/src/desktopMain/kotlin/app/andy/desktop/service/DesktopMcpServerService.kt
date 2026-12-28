@@ -90,6 +90,7 @@ class DesktopMcpServerService(
     private var chatAttachments: ChatAttachmentService? = null
     private var kanban: KanbanService? = null
     private var chatCompletionNotifier: app.andy.desktop.service.agents.ChatCompletionNotifier? = null
+    private var remoteHostBridge: RemoteHostBridgeService = UnavailableRemoteHostBridgeService
     private val hub = McpHubService()
 
     /**
@@ -114,6 +115,7 @@ class DesktopMcpServerService(
         chatAttachments: ChatAttachmentService = UnavailableChatAttachmentService,
         kanban: KanbanService = UnavailableKanbanService,
         chatCompletionNotifier: app.andy.desktop.service.agents.ChatCompletionNotifier? = null,
+        remoteHostBridge: RemoteHostBridgeService = UnavailableRemoteHostBridgeService,
     ) {
         agentRuns = agents
         projectWorkflows = projects
@@ -122,6 +124,7 @@ class DesktopMcpServerService(
         this.chatAttachments = chatAttachments
         this.kanban = kanban
         this.chatCompletionNotifier = chatCompletionNotifier
+        this.remoteHostBridge = remoteHostBridge
         attentionHub.startWatching(agents)
         webPush.startWatching(attentionHub)
     }
@@ -523,6 +526,7 @@ class DesktopMcpServerService(
                 chatAttachments = chatAttachments ?: UnavailableChatAttachmentService,
                 kanban = kanban ?: UnavailableKanbanService,
                 chatCompletionNotifier = chatCompletionNotifier,
+                remoteHostBridge = remoteHostBridge,
             )
         }
         mcpServer.registerPluginTools(plugins ?: UnavailablePluginService)

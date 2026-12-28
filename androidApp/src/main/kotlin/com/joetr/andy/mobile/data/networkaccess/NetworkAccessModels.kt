@@ -1,5 +1,7 @@
 package com.joetr.andy.mobile.data.networkaccess
 
+import app.andy.model.KnownHost
+import app.andy.model.KnownHostSource
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -170,6 +172,31 @@ data class SlashCommandDto(
     val kind: String = "command",
 ) {
     val isSkill: Boolean get() = kind.equals("skill", ignoreCase = true)
+}
+
+@Serializable
+data class KnownHostDto(
+    val token: String = "",
+    val displayName: String = "",
+    val sshTarget: String = "",
+    val address: String? = null,
+    val user: String? = null,
+    val port: Int? = null,
+    val os: String? = null,
+    val sources: List<String> = emptyList(),
+) {
+    fun toKnownHost(): KnownHost = KnownHost(
+        token = token,
+        displayName = displayName.ifBlank { token },
+        sshTarget = sshTarget.ifBlank { token },
+        address = address?.takeIf { it.isNotBlank() },
+        user = user?.takeIf { it.isNotBlank() },
+        port = port,
+        os = os?.takeIf { it.isNotBlank() },
+        sources = sources.mapNotNull { raw ->
+            KnownHostSource.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        },
+    )
 }
 
 @Serializable

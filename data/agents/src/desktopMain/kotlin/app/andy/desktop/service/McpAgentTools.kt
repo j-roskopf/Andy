@@ -6,6 +6,8 @@ import app.andy.desktop.service.agents.appendAgentStatus
 import app.andy.desktop.service.agents.providerAuthRecoveryJson
 import app.andy.domain.excludingTemporary
 import app.andy.model.AgentStatus
+import app.andy.model.KnownHost
+import app.andy.model.resolveKnownHost
 import app.andy.model.AgentAutonomy
 import app.andy.model.AgentContextualProvenance
 import app.andy.model.AgentEvent
@@ -40,9 +42,11 @@ import app.andy.service.AutomationService
 import app.andy.service.ChatAttachmentService
 import app.andy.service.KanbanService
 import app.andy.service.ProjectWorkflowService
+import app.andy.service.RemoteHostBridgeService
 import app.andy.service.UnavailableAutomationService
 import app.andy.service.UnavailableChatAttachmentService
 import app.andy.service.UnavailableKanbanService
+import app.andy.service.UnavailableRemoteHostBridgeService
 import app.andy.terminal.TmuxAndy
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
@@ -131,6 +135,7 @@ fun Server.registerAgentProjectTools(
     chatAttachments: ChatAttachmentService = UnavailableChatAttachmentService,
     kanban: KanbanService = UnavailableKanbanService,
     chatCompletionNotifier: app.andy.desktop.service.agents.ChatCompletionNotifier? = null,
+    remoteHostBridge: RemoteHostBridgeService = UnavailableRemoteHostBridgeService,
 ) {
     fun register(
         name: String,
@@ -1512,6 +1517,140 @@ fun Server.registerAgentProjectTools(
         }
     }
 
+    suspend fun requireKnownHost(rawRef: String): KnownHost {
+        val ref = rawRef.trim()
+        if (ref.isEmpty()) error("host is required")
+        val cached = agentRuns.loadKnownHosts(forceRefresh = false)
+        return resolveKnownHost(ref, cached)
+            ?: resolveKnownHost(ref, agentRuns.loadKnownHosts(forceRefresh = true))
+            ?: error("Unknown host '$rawRef'. Call host.list to see known hosts.")
+    }
+
+    register(
+        name = "host.list",
+        description = "List remote hosts known to and accessible from this machine (saved SSH targets, ~/.ssh/config, online Tailscale peers)",
+        properties = mapOf(
+            "refresh" to buildJsonObject { put("type", "boolean") },
+        ),
+    ) { args ->
+        val refresh = args["refresh"]?.jsonPrimitive?.booleanOrNull == true
+        val hosts = agentRuns.loadKnownHosts(forceRefresh = refresh)
+        val arr = buildJsonArray {
+            hosts.forEach { host -> add(host.toMcpJson()) }
+        }
+        textResult(arr.toString())
+    }
+
+    register(
+        name = "host.projects",
+        description = "List Andy projects stored on a remote host (from ~/.andy/actions.toml and remote andyd) using Andy's internal SSH bridge and saved credentials",
+        properties = mapOf(
+            "host" to buildJsonObject {
+                put("type", "string")
+                put("description", "Host #token, alias, IP/address, or sshTarget from host.list")
+            },
+        ),
+        required = listOf("host"),
+    ) { args ->
+        val hostRef = str(args, "host") ?: error("host required")
+        val host = requireKnownHost(hostRef)
+        val result = remoteHostBridge.listProjects(host).getOrThrow()
+        textResult(
+            buildJsonObject {
+                put("host", host.toMcpJson())
+                put("andydRunning", result.andydRunning)
+                result.warning?.let { put("warning", it) }
+                put(
+                    "projects",
+                    buildJsonArray {
+                        result.projects.forEach { proj ->
+                            add(
+                                buildJsonObject {
+                                    put("id", proj.id)
+                                    put("name", proj.name)
+                                    put("directory", proj.directory)
+                                    proj.taskCount?.let { put("taskCount", it) }
+                                },
+                            )
+                        }
+                    },
+                )
+            }.toString(),
+        )
+    }
+
+    register(
+        name = "host.mcp_call",
+        description = "Call any MCP tool on a remote host's andyd daemon over an Andy-managed SSH tunnel (e.g. chat.start, chat.list, chat.status, chat.await, project.list, chat.composer_options, list_devices)",
+        properties = mapOf(
+            "host" to buildJsonObject {
+                put("type", "string")
+                put("description", "Host #token, alias, IP/address, or sshTarget from host.list")
+            },
+            "tool" to buildJsonObject {
+                put("type", "string")
+                put("description", "MCP tool name on the remote host's andyd")
+            },
+            "arguments" to buildJsonObject {
+                put("type", "object")
+                put("description", "Optional JSON object of arguments for the remote MCP tool")
+            },
+        ),
+        required = listOf("host", "tool"),
+    ) { args ->
+        val hostRef = str(args, "host") ?: error("host required")
+        val tool = str(args, "tool")?.trim()?.takeIf { it.isNotEmpty() } ?: error("tool required")
+        val host = requireKnownHost(hostRef)
+        val rawArgs = args["arguments"]?.let { el ->
+            when (el) {
+                is JsonObject -> el.toString()
+                else -> error("arguments must be a JSON object")
+            }
+        } ?: "{}"
+        val text = remoteHostBridge.mcpCall(host, tool, rawArgs).getOrThrow()
+        textResult(text)
+    }
+
+    register(
+        name = "host.exec",
+        description = "Execute a shell command on a remote host using Andy's internal SSH bridge and saved credentials (never exposes passwords)",
+        properties = mapOf(
+            "host" to buildJsonObject {
+                put("type", "string")
+                put("description", "Host #token, alias, IP/address, or sshTarget from host.list")
+            },
+            "command" to buildJsonObject {
+                put("type", "string")
+                put("description", "Shell command to execute on the remote host")
+            },
+            "cwd" to buildJsonObject {
+                put("type", "string")
+                put("description", "Optional working directory on the remote host")
+            },
+            "timeoutSeconds" to buildJsonObject {
+                put("type", "integer")
+                put("description", "Optional timeout in seconds (default 60, max 300)")
+            },
+        ),
+        required = listOf("host", "command"),
+    ) { args ->
+        val hostRef = str(args, "host") ?: error("host required")
+        val command = str(args, "command")?.trim()?.takeIf { it.isNotEmpty() } ?: error("command required")
+        val cwd = str(args, "cwd")?.trim()?.takeIf { it.isNotEmpty() }
+        val timeoutSeconds = args["timeoutSeconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 60
+        val host = requireKnownHost(hostRef)
+        val execResult = remoteHostBridge.exec(host, command, cwd, timeoutSeconds).getOrThrow()
+        textResult(
+            buildJsonObject {
+                put("host", host.token)
+                put("sshTarget", host.sshTarget)
+                put("exitCode", execResult.exitCode)
+                put("stdout", execResult.stdout)
+                put("stderr", execResult.stderr)
+            }.toString(),
+        )
+    }
+
     register(
         name = "project.list",
         description = "List project workflow states",
@@ -1813,8 +1952,28 @@ fun agentProjectToolNames(): List<String> = listOf(
     "agent_status",
     "chat.attach_command",
     "chat.reattach",
+    "host.list",
+    "host.projects",
+    "host.mcp_call",
+    "host.exec",
     "project.list",
     "workflow.save_spec",
     "workflow.run_spec",
     "workflow.start_build",
 ) + automationToolNames() + kanbanToolNames()
+
+private fun KnownHost.toMcpJson(): JsonObject = buildJsonObject {
+    put("token", token)
+    put("displayName", displayName)
+    put("sshTarget", sshTarget)
+    address?.let { put("address", it) }
+    user?.let { put("user", it) }
+    port?.let { put("port", it) }
+    os?.let { put("os", it) }
+    put(
+        "sources",
+        buildJsonArray {
+            sources.forEach { add(JsonPrimitive(it.name)) }
+        },
+    )
+}

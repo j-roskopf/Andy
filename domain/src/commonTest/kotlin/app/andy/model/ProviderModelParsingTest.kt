@@ -386,10 +386,22 @@ class ProviderModelParsingTest {
     }
 
     @Test
-    fun codexCatalogIncludesGpt6Astra() {
+    fun codexCatalogIncludesLatestGpt6Models() {
         val options = AgentModelCatalog.options(AgentKind.Codex)
-        assertEquals("gpt-6-astra", options.first().id)
-        assertEquals("GPT-6 Astra", options.first().label)
+        assertEquals(
+            listOf(
+                "gpt-6.3-astra",
+                "gpt-6.2-sol",
+                "gpt-6.1-terra",
+                "gpt-6-luna",
+                "gpt-6.2-astra",
+                "gpt-6-astra",
+                "gpt-6.1-sol",
+                "gpt-6-sol",
+            ),
+            options.take(8).map { it.id },
+        )
+        assertEquals("GPT-6.3 Astra", options.first().label)
         assertEquals(
             listOf(
                 AgentReasoningEffort.Low,
@@ -400,6 +412,8 @@ class ProviderModelParsingTest {
             ),
             options.first().efforts,
         )
+        assertEquals("gpt-6.3-astra", AgentModelCatalog.option(AgentKind.Codex, "gpt-6.3-astra")?.id)
+        assertEquals("GPT-6.2 Sol", AgentModelCatalog.option(AgentKind.Codex, "gpt-6.2-sol")?.label)
         assertEquals("gpt-6-astra", AgentModelCatalog.option(AgentKind.Codex, "gpt-6-astra")?.id)
         assertEquals("GPT-5.5", AgentModelCatalog.option(AgentKind.Codex, "gpt-5.5")?.label)
     }
@@ -409,11 +423,16 @@ class ProviderModelParsingTest {
         val options = AgentModelCatalog.options(AgentKind.ClaudeCode)
         assertEquals(
             listOf(
+                "Opus 5.6",
                 "Opus 5.5",
+                "Sonnet 5.6",
+                "Sonnet 5.5",
+                "Fable 5.2",
+                "Haiku 5.5",
                 "Fable 5.1",
-                "Opus 5",
-                "Sonnet 5",
                 "Haiku 4.5",
+                "Sonnet 5",
+                "Opus 5",
                 "Fable 5",
                 "Opus 4.8",
                 "Opus 4.7",
@@ -426,13 +445,31 @@ class ProviderModelParsingTest {
         assertEquals(null, sections[0].header)
         assertEquals(ClaudeCodePrimaryModelCount, sections[0].options.size)
         assertEquals("MORE MODELS", sections[1].header)
-        assertEquals(5, sections[1].options.size)
+        assertEquals(9, sections[1].options.size)
     }
 
     @Test
-    fun legacyClaudeAliasesResolveInCatalog() {
-        assertEquals("claude-opus-5-5", claudeModelBaseId("opus"))
-        assertEquals("claude-sonnet-5", claudeModelBaseId("sonnet"))
-        assertEquals("claude-opus-5-5", AgentModelCatalog.option(AgentKind.ClaudeCode, "opus")?.id)
+    fun claudeAliasesResolveToLatestCatalogModels() {
+        assertEquals("claude-opus-5-6", claudeModelBaseId("opus"))
+        assertEquals("claude-sonnet-5-6", claudeModelBaseId("sonnet"))
+        assertEquals("claude-haiku-5-5", claudeModelBaseId("haiku"))
+        assertEquals("claude-fable-5-2", claudeModelBaseId("fable"))
+        assertEquals("claude-opus-5-6", AgentModelCatalog.option(AgentKind.ClaudeCode, "opus")?.id)
+        assertEquals("claude-sonnet-5-6", AgentModelCatalog.option(AgentKind.ClaudeCode, "sonnet")?.id)
+    }
+
+    @Test
+    fun cursorAndProviderCatalogsIncludeLatestClaudeAndOpenAiModels() {
+        val cursor = AgentModelCatalog.options(AgentKind.Cursor)
+        assertEquals("claude-opus-5-6", AgentModelCatalog.option(AgentKind.Cursor, "Opus 5.6")?.id)
+        assertEquals("gpt-6.3-astra", AgentModelCatalog.option(AgentKind.Cursor, "GPT-6.3 Astra")?.id)
+        assertTrue(cursor.single { it.id == "gpt-6.3-astra" }.supportsFastMode)
+        assertFalse(cursor.single { it.id == "claude-opus-5-6" }.supportsFastMode)
+        assertTrue(AgentModelCatalog.options(AgentKind.OpenCode).any { it.id == "anthropic/claude-opus-5-6" })
+        assertTrue(AgentModelCatalog.options(AgentKind.OpenCode).any { it.id == "openai/gpt-6.3-astra" })
+        assertTrue(AgentModelCatalog.options(AgentKind.Pi).any { it.id == "openai-codex/gpt-6.1-sol" })
+        assertTrue(AgentModelCatalog.options(AgentKind.Pi).any { it.id == "anthropic/claude-sonnet-5-6" })
+        assertTrue(AgentModelCatalog.options(AgentKind.Hermes).any { it.id == "openai/gpt-6.2-sol" })
+        assertTrue(AgentModelCatalog.options(AgentKind.Goose).any { it.id == "anthropic/claude-fable-5-2" })
     }
 }

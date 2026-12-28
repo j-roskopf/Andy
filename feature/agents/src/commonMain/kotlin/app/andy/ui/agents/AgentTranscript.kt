@@ -58,7 +58,6 @@ import app.andy.ui.components.ChatMessageBubble
 import app.andy.ui.components.ChatMessageCopyAction
 import app.andy.ui.components.ChatMessageMetadata
 import app.andy.ui.components.LocalChatFindHighlight
-import app.andy.ui.components.PlatformLazyListScrollbar
 import app.andy.ui.components.TextButton
 import app.andy.ui.components.activeRangeInLeaf
 import app.andy.ui.components.appendFindHighlighted
@@ -264,6 +263,8 @@ fun AgentTranscript(
      */
     eventsReady: Boolean = true,
     onSkillOpen: (AgentSkill) -> Unit = {},
+    /** Known `#host` tokens (case-insensitive) to style in user bubbles identically to the composer. */
+    knownHostTokens: Set<String> = emptySet(),
     restoreScrollKey: String? = null,
     scrollMemory: TranscriptScrollMemory? = null,
     /** Increment to jump to the live edge (e.g. after the user sends a follow-up). */
@@ -776,6 +777,7 @@ fun AgentTranscript(
                                             ChatUserText(
                                                 text = displayPrompt,
                                                 skills = originalSkills,
+                                                hostTokens = knownHostTokens,
                                                 onSkillOpen = onSkillOpen,
                                             )
                                         }
@@ -880,6 +882,7 @@ fun AgentTranscript(
                                         ) { expandedThinkingKeys = it }
                                     },
                                     onSkillOpen = onSkillOpen,
+                                    knownHostTokens = knownHostTokens,
                                     onToolFileOpen = onToolFileOpen,
                                     onFileChangesReview = onFileChangesReview,
                                     onFileChangesUndo = onFileChangesUndo,
@@ -999,11 +1002,6 @@ fun AgentTranscript(
                     }
                 }
             }
-            PlatformLazyListScrollbar(
-                listState = listState,
-                reverseLayout = false,
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-            )
             AnimatedVisibility(
                 visible = scrollInitialized && !stickToBottom,
                 modifier = Modifier
@@ -1143,38 +1141,71 @@ private fun String.referencesSkillToken(skillName: String): Boolean =
     Regex("(?:^|\\s)/${Regex.escape(skillName)}(?=\\s|$)").containsMatchIn(this)
 
 private val USER_MESSAGE_SKILL_TOKEN = Regex("""(?:^|\s)(/([A-Za-z0-9:_-]+))(?=\s|$)""")
+private val USER_MESSAGE_HOST_TOKEN = Regex("""(?:^|\s)(#([A-Za-z0-9._@:-]+))(?=$|\s|[.,;:!?)\]}'">])""")
+
+private sealed interface UserMessageInlineSpan {
+    val start: Int
+    val end: Int
+    data class Skill(override val start: Int, override val end: Int, val skill: AgentSkill) : UserMessageInlineSpan
+    data class Host(override val start: Int, override val end: Int) : UserMessageInlineSpan
+}
 
 /**
- * Styles `/skill` tokens in user transcript text as clickable cyan links that open the skill.
+ * Styles `/skill` tokens as clickable cyan links and recognized `#host` tokens identically to the
+ * composer (`ComposerHostTokenColor` text + 16% tinted background) in user transcript bubbles.
  */
 internal fun buildUserMessageWithSkillLinks(
     text: String,
     skills: List<AgentSkill>,
     find: ChatFindHighlight?,
     onSkillClick: (AgentSkill) -> Unit,
+    hostTokens: Set<String> = emptySet(),
+    hostColor: Color = ComposerHostTokenColor,
 ): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString("")
     val byName = skills.associateBy { it.name }
-    if (byName.isEmpty()) {
+    val lowerHosts = hostTokens.mapTo(hashSetOf()) { it.lowercase() }
+    if (byName.isEmpty() && lowerHosts.isEmpty()) {
         return if (find?.isActive == true) {
             highlightFindMatches(text, find.query, find.activeRange)
         } else {
             AnnotatedString(text)
         }
     }
-    data class SkillSpan(val start: Int, val end: Int, val skill: AgentSkill)
-    val spans = ArrayList<SkillSpan>()
-    USER_MESSAGE_SKILL_TOKEN.findAll(text).forEach { match ->
-        val skill = byName[match.groupValues[2]] ?: return@forEach
-        val end = match.range.last + 1
-        val tokenLen = match.groupValues[1].length
-        spans += SkillSpan(start = end - tokenLen, end = end, skill = skill)
+    val rawSpans = ArrayList<UserMessageInlineSpan>()
+    if (byName.isNotEmpty()) {
+        USER_MESSAGE_SKILL_TOKEN.findAll(text).forEach { match ->
+            val skill = byName[match.groupValues[2]] ?: return@forEach
+            val end = match.range.last + 1
+            val tokenLen = match.groupValues[1].length
+            rawSpans += UserMessageInlineSpan.Skill(start = end - tokenLen, end = end, skill = skill)
+        }
     }
-    if (spans.isEmpty()) {
+    if (lowerHosts.isNotEmpty()) {
+        USER_MESSAGE_HOST_TOKEN.findAll(text).forEach { match ->
+            val name = match.groupValues[2].trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'')
+            if (name.isEmpty() || name.lowercase() !in lowerHosts) return@forEach
+            val end = match.range.last + 1 - (match.groupValues[2].length - name.length)
+            val start = end - (name.length + 1)
+            if (start >= 0 && start < end) {
+                rawSpans += UserMessageInlineSpan.Host(start = start, end = end)
+            }
+        }
+    }
+    if (rawSpans.isEmpty()) {
         return if (find?.isActive == true) {
             highlightFindMatches(text, find.query, find.activeRange)
         } else {
             AnnotatedString(text)
+        }
+    }
+    rawSpans.sortBy { it.start }
+    val spans = ArrayList<UserMessageInlineSpan>(rawSpans.size)
+    var lastEnd = 0
+    for (span in rawSpans) {
+        if (span.start >= lastEnd) {
+            spans += span
+            lastEnd = span.end
         }
     }
     val linkStyles = TextLinkStyles(
@@ -1183,6 +1214,10 @@ internal fun buildUserMessageWithSkillLinks(
             fontFamily = MonoFont,
             textDecoration = TextDecoration.Underline,
         ),
+    )
+    val hostStyle = SpanStyle(
+        color = hostColor,
+        background = hostColor.copy(alpha = 0.16f),
     )
     val findQuery = find?.trimmedQuery.orEmpty()
     val withLinks = buildAnnotatedString {
@@ -1195,18 +1230,27 @@ internal fun buildUserMessageWithSkillLinks(
                     activeRangeInLeaf(cursor, span.start, find?.activeRange),
                 )
             }
-            withLink(
-                LinkAnnotation.Clickable(
-                    tag = span.skill.name,
-                    styles = linkStyles,
-                    linkInteractionListener = { onSkillClick(span.skill) },
-                ),
-            ) {
-                appendFindHighlighted(
-                    text.substring(span.start, span.end),
-                    findQuery,
-                    activeRangeInLeaf(span.start, span.end, find?.activeRange),
-                )
+            when (span) {
+                is UserMessageInlineSpan.Skill -> withLink(
+                    LinkAnnotation.Clickable(
+                        tag = span.skill.name,
+                        styles = linkStyles,
+                        linkInteractionListener = { onSkillClick(span.skill) },
+                    ),
+                ) {
+                    appendFindHighlighted(
+                        text.substring(span.start, span.end),
+                        findQuery,
+                        activeRangeInLeaf(span.start, span.end, find?.activeRange),
+                    )
+                }
+                is UserMessageInlineSpan.Host -> withStyle(hostStyle) {
+                    appendFindHighlighted(
+                        text.substring(span.start, span.end),
+                        findQuery,
+                        activeRangeInLeaf(span.start, span.end, find?.activeRange),
+                    )
+                }
             }
             cursor = span.end
         }
@@ -1393,6 +1437,7 @@ private fun TranscriptEvent(
     onToolExpandedChange: (String, Boolean) -> Unit,
     onThinkingExpandedChange: (String, Boolean) -> Unit,
     onSkillOpen: (AgentSkill) -> Unit,
+    knownHostTokens: Set<String> = emptySet(),
     onToolFileOpen: (ToolCallFileContent) -> Unit,
     onFileChangesReview: (AgentEvent.FileChanges) -> Unit,
     onFileChangesUndo: (AgentEvent.FileChanges) -> Unit,
@@ -1467,6 +1512,7 @@ private fun TranscriptEvent(
                         ChatUserText(
                             text = displayText,
                             skills = event.skills,
+                            hostTokens = knownHostTokens,
                             onSkillOpen = onSkillOpen,
                         )
                     }
@@ -1761,16 +1807,20 @@ private fun ThinkingStep(
 private fun ChatUserText(
     text: String,
     skills: List<AgentSkill> = emptyList(),
+    hostTokens: Set<String> = emptySet(),
     onSkillOpen: (AgentSkill) -> Unit = {},
 ) {
     val find = LocalChatFindHighlight.current
     val openSkill by rememberUpdatedState(onSkillOpen)
-    val annotated = remember(text, skills, find?.trimmedQuery, find?.activeRange) {
+    val hostColor = ComposerHostTokenColor
+    val annotated = remember(text, skills, hostTokens, hostColor, find?.trimmedQuery, find?.activeRange) {
         buildUserMessageWithSkillLinks(
             text = text,
             skills = skills,
             find = find,
             onSkillClick = { skill -> openSkill(skill) },
+            hostTokens = hostTokens,
+            hostColor = hostColor,
         )
     }
     Text(

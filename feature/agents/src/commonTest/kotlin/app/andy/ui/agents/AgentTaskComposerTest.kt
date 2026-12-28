@@ -1,6 +1,8 @@
 package app.andy.ui.agents
 
 import androidx.compose.ui.graphics.Color
+import app.andy.model.KnownHost
+import app.andy.model.KnownHostSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -210,5 +212,45 @@ class AgentTaskComposerTest {
                 it.start == wikiStart && it.end == wikiStart + 4 && it.item.color == Color.Blue
             },
         )
+    }
+
+    @Test
+    fun detectsAndInsertsComposerHostMention() {
+        assertEquals(ComposerHostMention(0, 1, ""), findComposerHostMention("#"))
+        assertEquals(ComposerHostMention(11, 15, "oth"), findComposerHostMention("build X on #oth"))
+        assertNull(findComposerHostMention("foo#bar"))
+        assertNull(findComposerHostMention("build X on #otherHost "))
+
+        val host = KnownHost(
+            token = "otherHost",
+            displayName = "otherHost",
+            sshTarget = "otherHost",
+            sources = listOf(KnownHostSource.SshConfig),
+        )
+        val mention = findComposerHostMention("build X on #oth")!!
+        val updated = insertHostMention("build X on #oth", mention, host)
+        assertEquals("build X on #otherHost ", updated.text)
+        assertEquals("build X on #otherHost ".length, updated.selection.start)
+    }
+
+    @Test
+    fun tintsRecognizedHostTokensWithoutTintingUnknownHashes() {
+        val hostColor = Color(0xFFA78BFA)
+        val text = "build X on #otherHost. ignore #123 and #unknown"
+        val annotated = annotateComposerSlashTokens(
+            text = text,
+            skillNames = emptySet(),
+            commandNames = emptySet(),
+            skillColor = Color.Cyan,
+            commandColor = Color.Green,
+            hostTokens = setOf("otherHost"),
+            hostColor = hostColor,
+        )
+        val hostStart = text.indexOf("#otherHost")
+        val span = annotated.spanStyles.single { it.start == hostStart }
+        assertEquals(hostStart + "#otherHost".length, span.end)
+        assertEquals(hostColor, span.item.color)
+        assertTrue(annotated.spanStyles.none { it.start == text.indexOf("#123") })
+        assertTrue(annotated.spanStyles.none { it.start == text.indexOf("#unknown") })
     }
 }

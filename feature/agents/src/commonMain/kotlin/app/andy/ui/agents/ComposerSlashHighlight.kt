@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextDecoration
 
 private val COMPOSER_SLASH_TOKEN = Regex("""(?:^|\s)(/([A-Za-z0-9:_-]+))(?=\s|$)""")
 private val COMPOSER_MENTION_TOKEN = Regex("""(?:^|\s)(@(\S+))(?=\s|$)""")
+private val COMPOSER_HOST_TOKEN = Regex("""(?:^|\s)(#([A-Za-z0-9._@:-]+))(?=$|\s|[.,;:!?)\]}'">])""")
 
 private val COMPOSER_INLINE_CODE = Regex("""`([^`\n]+)`""")
 private val COMPOSER_MD_LINK = Regex("""\[([^\]\n]+)]\(((?:[^\s()]|\((?:[^\s()]|\([^\s()]*\))*\))+)\)""")
@@ -44,8 +45,11 @@ internal fun annotateComposerSlashTokens(
     skillColor: Color,
     commandColor: Color,
     mentionColor: Color? = null,
+    hostTokens: Set<String> = emptySet(),
+    hostColor: Color? = null,
 ): AnnotatedString {
-    if (text.isEmpty() || (skillNames.isEmpty() && commandNames.isEmpty() && mentionColor == null)) {
+    val hasHosts = hostTokens.isNotEmpty() && hostColor != null
+    if (text.isEmpty() || (skillNames.isEmpty() && commandNames.isEmpty() && mentionColor == null && !hasHosts)) {
         return AnnotatedString(text)
     }
     return buildAnnotatedString {
@@ -57,6 +61,8 @@ internal fun annotateComposerSlashTokens(
             skillColor = skillColor,
             commandColor = commandColor,
             mentionColor = mentionColor,
+            hostTokens = hostTokens,
+            hostColor = hostColor,
         )
     }
 }
@@ -87,10 +93,13 @@ internal fun annotateComposerPrompt(
     skillColor: Color,
     commandColor: Color,
     mentionColor: Color? = null,
+    hostTokens: Set<String> = emptySet(),
+    hostColor: Color? = null,
     markdown: ComposerMarkdownStyles? = null,
 ): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString(text)
-    val hasSlash = skillNames.isNotEmpty() || commandNames.isNotEmpty() || mentionColor != null
+    val hasHosts = hostTokens.isNotEmpty() && hostColor != null
+    val hasSlash = skillNames.isNotEmpty() || commandNames.isNotEmpty() || mentionColor != null || hasHosts
     if (!hasSlash && markdown == null) return AnnotatedString(text)
     return buildAnnotatedString {
         append(text)
@@ -105,6 +114,8 @@ internal fun annotateComposerPrompt(
                 skillColor = skillColor,
                 commandColor = commandColor,
                 mentionColor = mentionColor,
+                hostTokens = hostTokens,
+                hostColor = hostColor,
             )
         }
     }
@@ -116,9 +127,12 @@ internal fun composerPromptTransformation(
     skillColor: Color,
     commandColor: Color,
     mentionColor: Color? = null,
+    hostTokens: Set<String> = emptySet(),
+    hostColor: Color? = null,
     markdown: ComposerMarkdownStyles? = null,
 ): VisualTransformation {
-    val hasSlash = skillNames.isNotEmpty() || commandNames.isNotEmpty() || mentionColor != null
+    val hasHosts = hostTokens.isNotEmpty() && hostColor != null
+    val hasSlash = skillNames.isNotEmpty() || commandNames.isNotEmpty() || mentionColor != null || hasHosts
     if (!hasSlash && markdown == null) return VisualTransformation.None
     return VisualTransformation { text ->
         TransformedText(
@@ -129,6 +143,8 @@ internal fun composerPromptTransformation(
                 skillColor = skillColor,
                 commandColor = commandColor,
                 mentionColor = mentionColor,
+                hostTokens = hostTokens,
+                hostColor = hostColor,
                 markdown = markdown,
             ),
             offsetMapping = OffsetMapping.Identity,
@@ -142,6 +158,8 @@ internal fun composerSlashTokenTransformation(
     skillColor: Color,
     commandColor: Color,
     mentionColor: Color? = null,
+    hostTokens: Set<String> = emptySet(),
+    hostColor: Color? = null,
     markdown: ComposerMarkdownStyles? = null,
 ): VisualTransformation = composerPromptTransformation(
     skillNames = skillNames,
@@ -149,6 +167,8 @@ internal fun composerSlashTokenTransformation(
     skillColor = skillColor,
     commandColor = commandColor,
     mentionColor = mentionColor,
+    hostTokens = hostTokens,
+    hostColor = hostColor,
     markdown = markdown,
 )
 
@@ -159,6 +179,8 @@ private fun AnnotatedString.Builder.applyComposerSlashStyles(
     skillColor: Color,
     commandColor: Color,
     mentionColor: Color?,
+    hostTokens: Set<String>,
+    hostColor: Color?,
 ) {
     COMPOSER_SLASH_TOKEN.findAll(text).forEach { match ->
         val token = match.groupValues[1]
@@ -192,6 +214,25 @@ private fun AnnotatedString.Builder.applyComposerSlashStyles(
                     background = mentionColor.copy(alpha = 0.16f),
                 ),
                 start = end - token.length,
+                end = end,
+            )
+        }
+    }
+    if (hostColor != null && hostTokens.isNotEmpty()) {
+        val lowerHosts = hostTokens.mapTo(hashSetOf()) { it.lowercase() }
+        COMPOSER_HOST_TOKEN.findAll(text).forEach { match ->
+            val rawToken = match.groupValues[1]
+            val name = match.groupValues[2].trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'')
+            if (name.isEmpty() || name.lowercase() !in lowerHosts) return@forEach
+            val end = match.range.last + 1 - (match.groupValues[2].length - name.length)
+            val start = end - (name.length + 1) // includes leading '#'
+            if (start < 0 || start >= end) return@forEach
+            addStyle(
+                SpanStyle(
+                    color = hostColor,
+                    background = hostColor.copy(alpha = 0.16f),
+                ),
+                start = start,
                 end = end,
             )
         }
