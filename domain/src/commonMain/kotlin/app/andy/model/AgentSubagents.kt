@@ -113,9 +113,11 @@ object AgentSubagents {
             .filterIsInstance<AgentEvent.ToolCall>()
             .filter { AgentSpawnPresentation.isAgentSpawn(it.toolName, it.summary, it.detail) }
 
+        var unpairedCallCount = spawnCalls.size
         spawnCalls.forEachIndexed { index, call ->
-            val resultIndex = pairResultIndex(call, unmatchedResults)
+            val resultIndex = pairResultIndex(call, unmatchedResults, unpairedCallCount)
             val pairedResult = if (resultIndex != null) unmatchedResults.removeAt(resultIndex) else null
+            if (pairedResult != null) unpairedCallCount--
 
             val combinedSummary = listOf(call.summary, pairedResult?.summary.orEmpty())
                 .filter { it.isNotBlank() }
@@ -260,12 +262,23 @@ object AgentSubagents {
     private fun pairResultIndex(
         call: AgentEvent.ToolCall,
         results: List<AgentEvent.ToolResult>,
+        unpairedCallCount: Int,
     ): Int? {
         val nameMatches = results.indices.filter { index ->
             results[index].toolName.equals(call.toolName, ignoreCase = true)
         }
         if (nameMatches.size == 1) return nameMatches.single()
-        if (nameMatches.isEmpty() && results.size == 1) return 0
+        // Only fall back to a lone unnamed result when this is the sole spawn call still lacking a
+        // result. Never pair a result with a different known tool name or guess between multiple
+        // outstanding calls, which would cross-link parallel spawn calls.
+        if (
+            nameMatches.isEmpty() &&
+            results.size == 1 &&
+            unpairedCallCount == 1 &&
+            results[0].toolName.isNullOrBlank()
+        ) {
+            return 0
+        }
         return null
     }
 

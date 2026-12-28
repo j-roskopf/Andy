@@ -181,6 +181,81 @@ class AgentSubagentsTest {
     }
 
     @Test
+    fun doesNotPairLoneResultToDifferentSpawnToolName() {
+        val events = listOf(
+            AgentEvent.ToolCall(
+                atMillis = 100,
+                toolName = "Task",
+                summary = "description=First, prompt=First task, subagent_type=explore",
+                detail = """{"description":"First","prompt":"First task","subagent_type":"explore"}""",
+                toolCallId = "call-task",
+                state = AgentToolState.InProgress,
+            ),
+            AgentEvent.ToolCall(
+                atMillis = 200,
+                toolName = "Agent",
+                summary = "description=Second, prompt=Second agent, subagent_type=general",
+                detail = """{"description":"Second","prompt":"Second agent","subagent_type":"general"}""",
+                toolCallId = "call-agent",
+                state = AgentToolState.InProgress,
+            ),
+            AgentEvent.ToolResult(
+                atMillis = 300,
+                toolName = "Agent",
+                summary = "Second agent result",
+                detail = "Second agent result",
+                isError = false,
+            ),
+        )
+
+        val summary = AgentSubagents.collect(events, knownTasks = emptyList(), currentTaskId = "task-parent")
+
+        assertEquals(2, summary.totalCount)
+        val taskEntry = summary.entries.first { it.id == "call-task" }
+        assertEquals(SubagentStatus.Running, taskEntry.status)
+        assertNull(taskEntry.output)
+
+        val agentEntry = summary.entries.first { it.id == "call-agent" }
+        assertEquals(SubagentStatus.Done, agentEntry.status)
+        assertEquals("Second agent result", agentEntry.output)
+    }
+
+    @Test
+    fun pairsLoneUnnamedResultOnlyWhenSingleCallRemains() {
+        val unnamedResult = AgentEvent.ToolResult(
+            atMillis = 300,
+            toolName = null,
+            summary = """{"id":"task-child00009","agent":"Codex","prompt":"First task"}""",
+            detail = """{"id":"task-child00009","agent":"Codex","prompt":"First task"}""",
+            isError = false,
+        )
+        val firstCall = AgentEvent.ToolCall(
+            atMillis = 100,
+            toolName = "Task",
+            summary = "description=First, prompt=First task, subagent_type=explore",
+            detail = """{"description":"First","prompt":"First task","subagent_type":"explore"}""",
+            toolCallId = "call-1",
+            state = AgentToolState.InProgress,
+        )
+        val secondCall = AgentEvent.ToolCall(
+            atMillis = 200,
+            toolName = "Agent",
+            summary = "description=Second, prompt=Second agent, subagent_type=general",
+            detail = """{"description":"Second","prompt":"Second agent","subagent_type":"general"}""",
+            toolCallId = "call-2",
+            state = AgentToolState.InProgress,
+        )
+
+        // Two outstanding calls with an unnamed result: do not guess which call it belongs to.
+        val ambiguous = AgentSubagents.collect(listOf(firstCall, secondCall, unnamedResult), emptyList(), "task-parent")
+        assertTrue(ambiguous.entries.all { it.status == SubagentStatus.Running })
+
+        // Only one outstanding call and result omitted its tool name: safe to pair.
+        val singleCall = AgentSubagents.collect(listOf(firstCall, unnamedResult), emptyList(), "task-parent")
+        assertEquals(SubagentStatus.Done, singleCall.entries.single().status)
+    }
+
+    @Test
     fun ignoresNonSpawnToolCalls() {
         val events = listOf(
             AgentEvent.ToolCall(atMillis = 1, toolName = "Read", summary = "src/Main.kt", detail = "src/Main.kt"),
