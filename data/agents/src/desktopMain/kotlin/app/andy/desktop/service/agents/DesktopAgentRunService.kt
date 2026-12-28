@@ -1796,16 +1796,22 @@ class DesktopAgentRunService(
         if (stoppedSince(taskId, stopEpoch)) return
         val task = currentTask(taskId) ?: return
         if (task.lane == AgentLaneKind.Acp) {
+            val sessionAlive = acpManager.isAlive(taskId)
             val referencedHosts = if ('#' in followUp) {
                 findReferencedKnownHosts(followUp, loadKnownHosts())
             } else {
                 emptyList()
             }
-            val raw = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments, referencedHosts).prompt
+            // Reopened ACP sessions attach MCP on launch. Live sessions only have host tools when
+            // MCP was attached at session start; never point detached sessions at host.* tools.
+            val mcpAvailable = !sessionAlive || task.attachAndyMcp || mcp.hubRequiresClientAttach()
+            val promptHosts = if (mcpAvailable) referencedHosts else emptyList()
+            val raw = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments, promptHosts).prompt
             val acpFollowUp = chatAttachments.spilloverPromptIfNeeded(taskId, task.cwd, raw)
             if (stoppedSince(taskId, stopEpoch)) return
             updateTask(taskId) {
                 it.copy(
+                    attachAndyMcp = it.attachAndyMcp || (!sessionAlive && referencedHosts.isNotEmpty()),
                     status = AgentStatus.Working,
                     exitCode = null,
                     errorMessage = null,
@@ -1872,16 +1878,21 @@ class DesktopAgentRunService(
         val task = currentTask(taskId) ?: return
         val adapter = adapters[task.runtimeKind()] ?: return
 
+        val liveTerminal = terminals.isAlive(taskId)
         val referencedHosts = if ('#' in followUp) {
             findReferencedKnownHosts(followUp, loadKnownHosts())
         } else {
             emptyList()
         }
-        val followUpCli = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments, referencedHosts)
+        // Relaunched terminals attach MCP when hosts are referenced. Live terminals can only use
+        // host MCP tools when their process was already launched with MCP attached.
+        val mcpAvailable = !liveTerminal || task.attachAndyMcp || mcp.hubRequiresClientAttach()
+        val promptHosts = if (mcpAvailable) referencedHosts else emptyList()
+        val followUpCli = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments, promptHosts)
         val followUpForCli = chatAttachments.spilloverPromptIfNeeded(taskId, task.cwd, followUpCli.prompt)
         val followUpImagePathsForCli = followUpCli.imagePaths
 
-        if (terminals.isAlive(taskId)) {
+        if (liveTerminal) {
             if (stoppedSince(taskId, stopEpoch)) return
             val now = System.currentTimeMillis()
             updateTask(taskId) {
@@ -1895,7 +1906,7 @@ class DesktopAgentRunService(
                 )
             }
             appendEvents(taskId, listOf(AgentEvent.UserMessage(now, followUp, selectedSkills, imagePaths, attachments)))
-            val liveText = task.followUpPromptForLiveTerminal(followUp, imagePaths, selectedSkills, attachments, referencedHosts)
+            val liveText = task.followUpPromptForLiveTerminal(followUp, imagePaths, selectedSkills, attachments, promptHosts)
             // A tmux session can outlive the app that spawned it. Mount a viewer before
             // typing so a chat resumed from read-only replay comes back interactive.
             attachTerminalIfNeeded(taskId)
@@ -1939,6 +1950,7 @@ class DesktopAgentRunService(
         val resolvedCwd = AgentScratchWorkspace.resolveCwd(taskForResume.cwd)
         val queued = taskForResume.copy(
             cwd = resolvedCwd,
+            attachAndyMcp = taskForResume.attachAndyMcp || referencedHosts.isNotEmpty(),
             latestPrompt = followUp.trim().ifBlank { taskForResume.latestPrompt },
             status = null,
             exitCode = null,
@@ -2500,6 +2512,7 @@ class DesktopAgentRunService(
         }
         val retried = task.copy(
             hostHints = retryHosts,
+            attachAndyMcp = task.attachAndyMcp || retryHosts.isNotEmpty(),
             status = null,
             vendorSessionId = null,
             startedAtMillis = null,

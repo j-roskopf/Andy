@@ -8,7 +8,9 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeFalse
 
 class KnownHostDiscoveryTest {
     @Test
@@ -232,5 +234,27 @@ class KnownHostDiscoveryTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun readProcessStdoutBoundedReturnsNullWhenChildKeepsStdoutOpen() {
+        assumeFalse(System.getProperty("os.name").contains("win", ignoreCase = true))
+        val process = ProcessBuilder("/bin/sh", "-c", "printf 'partial'; sleep 30")
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        val started = System.currentTimeMillis()
+        val output = readProcessStdoutBounded(process, timeoutSeconds = 1)
+        val elapsed = System.currentTimeMillis() - started
+        assertNull(output)
+        assertTrue(elapsed < 5_000, "expected bounded read to finish under 5s, took ${elapsed}ms")
+    }
+
+    @Test
+    fun readProcessStdoutBoundedReturnsStdoutOnCleanExit() {
+        assumeFalse(System.getProperty("os.name").contains("win", ignoreCase = true))
+        val process = ProcessBuilder("/bin/sh", "-c", "printf '{\"ok\":true}'")
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        assertEquals("""{"ok":true}""", readProcessStdoutBounded(process, timeoutSeconds = 5))
     }
 }

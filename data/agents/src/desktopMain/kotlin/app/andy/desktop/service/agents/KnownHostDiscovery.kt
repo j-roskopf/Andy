@@ -411,21 +411,40 @@ private fun readLocalTailscaleStatusJson(): String? {
     val binary = findTailscaleBinary() ?: return null
     val process = runCatching {
         ProcessBuilder(binary, "status", "--json")
-            .redirectErrorStream(false)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
     }.getOrNull() ?: return null
+    return readProcessStdoutBounded(process, TAILSCALE_TIMEOUT_SECONDS)
+}
+
+/**
+ * Reads process stdout on a daemon thread while enforcing [timeoutSeconds] on process exit.
+ * Reading inline with `readText()` before `waitFor` would block forever if the child hangs
+ * while keeping stdout open, bypassing the timeout.
+ */
+internal fun readProcessStdoutBounded(process: Process, timeoutSeconds: Long): String? {
     return try {
-        val output = process.inputStream.bufferedReader().readText()
-        if (!process.waitFor(TAILSCALE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+        runCatching { process.outputStream.close() }
+        val output = StringBuffer()
+        val reader = Thread({
+            runCatching {
+                process.inputStream.bufferedReader().use { stream -> output.append(stream.readText()) }
+            }
+        }, "andy-process-stdout").apply { isDaemon = true }
+        reader.start()
+        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
             process.destroyForcibly()
+            process.waitFor(1, TimeUnit.SECONDS)
+            reader.join(1_000)
             null
-        } else if (process.exitValue() == 0) {
-            output
         } else {
-            null
+            reader.join(1_000)
+            if (process.exitValue() == 0) output.toString() else null
         }
     } catch (_: Exception) {
         process.destroyForcibly()
         null
+    } finally {
+        runCatching { process.inputStream.close() }
     }
 }
