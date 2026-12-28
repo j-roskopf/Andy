@@ -42,6 +42,8 @@ import app.andy.model.AgentSessionMode
 import app.andy.model.AgentSkill
 import app.andy.model.AgentTask
 import app.andy.model.AgentTaskDraft
+import app.andy.model.KnownHost
+import app.andy.model.KnownHostSource
 import app.andy.model.TranscriptSearchHit
 import app.andy.model.Automation
 import app.andy.model.AutomationDraft
@@ -122,6 +124,12 @@ class McpAgentRunClient(
      * chat.attachment_* before sending daemon-side descriptors.
      */
     private val localAttachments: ChatAttachmentService = UnavailableChatAttachmentService,
+    /**
+     * Local-daemon fallback used ONLY when talking to a local `andyd` that predates the
+     * `host.list` MCP tool. Leave null for SSH-remoted clients so local hosts never leak into
+     * a remote host's `#` menu.
+     */
+    private val fallbackKnownHosts: (suspend (forceRefresh: Boolean) -> List<KnownHost>)? = null,
 ) : AgentRunService, ProjectWorkflowService, AutomationService {
     private val json = Json { ignoreUnknownKeys = true }
     private val idSeq = AtomicLong(1)
@@ -133,6 +141,9 @@ class McpAgentRunClient(
     fun setSshProbeTarget(target: String?, controlPath: java.io.File? = null) {
         sshProbeTarget = target?.trim()?.takeIf { it.isNotBlank() }
         sshProbes = sshProbeTarget?.let { SshRemoteProbes(it, controlPath) }
+        if (sshProbes != null) {
+            refreshKnownHosts()
+        }
     }
 
     private val _tasks = MutableStateFlow<List<AgentTask>>(emptyList())
@@ -196,6 +207,9 @@ class McpAgentRunClient(
     private val _openRouterKeyPresent = MutableStateFlow(false)
     override val openRouterKeyPresent: StateFlow<Boolean> = _openRouterKeyPresent.asStateFlow()
 
+    private val _knownHosts = MutableStateFlow<List<KnownHost>>(emptyList())
+    override val knownHosts: StateFlow<List<KnownHost>> = _knownHosts.asStateFlow()
+
     private val _projects = MutableStateFlow<Map<String, ProjectWorkflowState>>(emptyMap())
     override val projects: StateFlow<Map<String, ProjectWorkflowState>> = _projects.asStateFlow()
     private val _automations = MutableStateFlow<List<Automation>>(emptyList())
@@ -239,6 +253,59 @@ class McpAgentRunClient(
             }
         }
         refreshOpenRouterKeyStatus()
+        refreshKnownHosts()
+    }
+
+    override suspend fun loadKnownHosts(forceRefresh: Boolean): List<KnownHost> {
+        val raw = runCatching {
+            callTool(
+                "host.list",
+                if (forceRefresh) mapOf("refresh" to JsonPrimitive(true)) else emptyMap(),
+            )
+        }.getOrNull()
+        val arr = raw?.let { runCatching { json.parseToJsonElement(it).jsonArray }.getOrNull() }
+        if (arr != null) {
+            val parsed = arr.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val token = obj.string("token")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val sshTarget = obj.string("sshTarget")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val displayName = obj.string("displayName")?.takeIf { it.isNotBlank() } ?: token
+                val sources = obj["sources"]?.jsonArray?.mapNotNull { s ->
+                    val name = s.jsonPrimitive.contentOrNull ?: return@mapNotNull null
+                    KnownHostSource.entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                }.orEmpty()
+                KnownHost(
+                    token = token,
+                    displayName = displayName,
+                    sshTarget = sshTarget,
+                    address = obj.string("address")?.takeIf { it.isNotBlank() },
+                    user = obj.string("user")?.takeIf { it.isNotBlank() },
+                    port = obj["port"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                    os = obj.string("os")?.takeIf { it.isNotBlank() },
+                    sources = sources,
+                )
+            }
+            _knownHosts.value = parsed
+            return parsed
+        }
+        // Older andyd without `host.list`: fall back to SSH probe when remoted, or local
+        // discovery when connected to a local daemon.
+        val probes = sshProbes
+        val localFallback = fallbackKnownHosts
+        val fallback = when {
+            probes != null -> runCatching { probes.discoverKnownHosts() }.getOrNull()
+            localFallback != null -> runCatching { localFallback.invoke(forceRefresh) }.getOrNull()
+            else -> null
+        }
+        if (fallback != null) {
+            _knownHosts.value = fallback
+            return fallback
+        }
+        return _knownHosts.value
+    }
+
+    override fun refreshKnownHosts() {
+        scope.launch { runCatching { loadKnownHosts(forceRefresh = true) } }
     }
 
     fun attachLocalTerminalBridge(local: DesktopAgentRunService) {

@@ -34,37 +34,49 @@ import app.andy.ui.theme.MonoFont
 import app.andy.ui.theme.TextSecondary
 
 /**
- * Keyboard handling for `/` and `@` autocomplete popovers that stay non-focusable
+ * Keyboard handling for `/`, `@`, and `#` autocomplete popovers that stay non-focusable
  * so the composer [androidx.compose.foundation.text.BasicTextField] keeps focus.
  * Returns true when the key is consumed.
  */
-internal fun handleComposerAutocompleteKey(
+fun handleComposerAutocompleteKey(
     event: KeyEvent,
     slashOpen: Boolean,
     slashCount: Int,
     mentionOpen: Boolean,
     mentionCount: Int,
+    hostOpen: Boolean = false,
+    hostCount: Int = 0,
     highlight: Int,
     onHighlightChange: (Int) -> Unit,
     onSelectSlash: (Int) -> Unit,
     onSelectMention: (Int) -> Unit,
+    onSelectHost: (Int) -> Unit = {},
     onDismiss: () -> Unit,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
 
     // Escape must work even with zero matches (debounce / no results); navigation
     // still requires a nonempty list so Enter/Tab do not select an invalid index.
-    if ((slashOpen || mentionOpen) && event.key == Key.Escape) {
+    if ((slashOpen || mentionOpen || hostOpen) && event.key == Key.Escape) {
         onDismiss()
         return true
     }
 
     val navigatingSlash = slashOpen && slashCount > 0
     val navigatingMention = !navigatingSlash && mentionOpen && mentionCount > 0
-    if (!navigatingSlash && !navigatingMention) return false
+    val navigatingHost = !navigatingSlash && !navigatingMention && hostOpen && hostCount > 0
+    if (!navigatingSlash && !navigatingMention && !navigatingHost) return false
 
-    val count = if (navigatingSlash) slashCount else mentionCount
-    val select: (Int) -> Unit = if (navigatingSlash) onSelectSlash else onSelectMention
+    val count = when {
+        navigatingSlash -> slashCount
+        navigatingMention -> mentionCount
+        else -> hostCount
+    }
+    val select: (Int) -> Unit = when {
+        navigatingSlash -> onSelectSlash
+        navigatingMention -> onSelectMention
+        else -> onSelectHost
+    }
     val clamped = highlight.coerceIn(0, count - 1)
 
     return when (event.key) {
@@ -94,7 +106,7 @@ internal fun handleComposerAutocompleteKey(
  * Material3's default menu-item hover layer (`onSurface` @ 8%), not [app.andy.ui.theme.AndyColors.SurfaceHover].
  */
 @Composable
-internal fun ComposerAutocompleteMenuItem(
+fun ComposerAutocompleteMenuItem(
     selected: Boolean,
     onClick: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,

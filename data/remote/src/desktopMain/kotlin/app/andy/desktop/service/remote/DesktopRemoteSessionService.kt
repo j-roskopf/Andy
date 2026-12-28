@@ -604,10 +604,17 @@ class DesktopRemoteSessionService(
         }
     }
 
-    /** Live ControlMaster for [target] when it is active or warm — lets the scan skip re-auth. */
-    private fun controlPathFor(target: String): File? =
-        tunnel.get()?.takeIf { it.target == target }?.controlPath
-            ?: warmByTarget[target]?.handles?.controlPath
+    /** Live ControlMaster for [target] when it is active or warm — lets scans/bridges skip re-auth. */
+    fun activeControlPathFor(target: String): File? =
+        tunnel.get()?.takeIf { it.target == target }?.controlPath?.takeIf { it.exists() }
+            ?: warmByTarget[target]?.takeIf { it.isAlive() }?.handles?.controlPath?.takeIf { it.exists() }
+
+    /** Live forwarded `andyd.sock` for [target] when it is active or warm. */
+    fun activeAndydSocketFor(target: String): File? =
+        tunnel.get()?.takeIf { it.target == target }?.localAndyd?.takeIf { it.exists() }
+            ?: warmByTarget[target]?.takeIf { it.isAlive() }?.handles?.localAndyd?.takeIf { it.exists() }
+
+    private fun controlPathFor(target: String): File? = activeControlPathFor(target)
 
     /** Connecting / disconnecting moves which host owns the main list, so re-scan the rest. */
     private fun rescanAfterSessionChange() {

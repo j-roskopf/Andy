@@ -72,9 +72,11 @@
   /** Project keys the user has expanded. Empty = all collapsed (matches andy tui). */
   const expandedProjects = new Set();
   let slashCommands = [];
+  let knownHosts = [];
   let slashActiveIndex = 0;
   let slashInput = null;
   let slashMenuEl = null;
+  let activeMenuKind = null;
   let newChatRequiresModel = false;
   let newChatDefaultRuntime = null;
   let chatWorking = false;
@@ -567,6 +569,21 @@
     return [];
   }
 
+  async function fetchKnownHosts(refresh) {
+    try {
+      const url = refresh ? "/api/hosts?refresh=true" : "/api/hosts";
+      const list = await api(url);
+      return Array.isArray(list) ? list : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function refreshKnownHosts(refresh) {
+    knownHosts = await fetchKnownHosts(refresh);
+    if (currentChatId && events.length) renderTranscript();
+  }
+
   async function fetchSlashCommands(agent, directory, projectId, taskId) {
     if (!agent) return [];
     try {
@@ -582,6 +599,7 @@
   }
 
   async function refreshSlashCommandsForChat() {
+    refreshKnownHosts(false);
     if (!chatMeta) return;
     slashCommands = await fetchSlashCommands(
       chatMeta.agent || "",
@@ -602,6 +620,7 @@
   }
 
   async function refreshSlashCommandsForNew() {
+    refreshKnownHosts(false);
     const agent = $("new-agent").value;
     const projectId = $("new-project")?.value?.trim() || "";
     slashCommands = await fetchSlashCommands(agent, "", projectId);
@@ -820,6 +839,32 @@
     root.appendChild(row);
   }
 
+  function renderUserMessageHtml(text) {
+    const raw = text || "";
+    if (!knownHosts.length || !raw.includes("#")) return escapeHtml(raw);
+    const knownSet = new Set();
+    for (const host of knownHosts) {
+      if (host.token) knownSet.add(host.token.toLowerCase());
+      if (host.sshTarget) knownSet.add(host.sshTarget.toLowerCase());
+    }
+    const regex = /(^|\s)(#([A-Za-z0-9._@:-]+))(?=$|\s|[.,;:!?)\]}'">])/g;
+    let out = "";
+    let lastIndex = 0;
+    let match;
+    while ((match = regex.exec(raw)) !== null) {
+      const lead = match[1];
+      const name = match[3].replace(/[.,;:!?)\]}'">]+$/, "");
+      if (!name || !knownSet.has(name.toLowerCase())) continue;
+      const tokenStart = match.index + lead.length;
+      const tokenEnd = tokenStart + 1 + name.length;
+      out += escapeHtml(raw.slice(lastIndex, tokenStart));
+      out += `<span class="host-mention">${escapeHtml(raw.slice(tokenStart, tokenEnd))}</span>`;
+      lastIndex = tokenEnd;
+    }
+    out += escapeHtml(raw.slice(lastIndex));
+    return out;
+  }
+
   function renderTranscript() {
     const root = $("transcript");
     if (!root || chatLoading) return;
@@ -865,7 +910,7 @@
       const el = document.createElement("div");
       if (type === "user") {
         el.className = "bubble user";
-        el.textContent = ev.text || "";
+        el.innerHTML = renderUserMessageHtml(ev.text || "");
         if (optimisticUserText && ev.text === optimisticUserText) renderedUserMatch = true;
       } else if (type === "assistant") {
         el.className = "bubble assistant";
@@ -901,7 +946,7 @@
     if (optimisticUserText && !renderedUserMatch) {
       const el = document.createElement("div");
       el.className = "bubble user";
-      el.textContent = optimisticUserText;
+      el.innerHTML = renderUserMessageHtml(optimisticUserText);
       root.appendChild(el);
     }
     if (shouldShowThinkingIndicator()) {
@@ -1379,6 +1424,44 @@
     return { start, query: match[1] };
   }
 
+  function findHostQuery(text) {
+    const match = /(?:^|\s)#([A-Za-z0-9._@:-]*)$/.exec(text);
+    if (!match) return null;
+    const start = match.index + (match[0].startsWith("#") ? 0 : 1);
+    return { start, query: match[1] };
+  }
+
+  function matchingKnownHosts(query) {
+    const q = (query || "").trim().toLowerCase();
+    if (!q) return knownHosts;
+    return knownHosts
+      .map((host, index) => {
+        const token = (host.token || "").toLowerCase();
+        const name = (host.displayName || "").toLowerCase();
+        const target = (host.sshTarget || "").toLowerCase();
+        const addr = (host.address || "").toLowerCase();
+        let rank = -1;
+        if (token === q) rank = 0;
+        else if (token.startsWith(q)) rank = 1;
+        else if (name.startsWith(q)) rank = 2;
+        else if (target.startsWith(q)) rank = 3;
+        else if (token.includes(q) || name.includes(q) || target.includes(q) || addr.includes(q)) rank = 4;
+        return rank >= 0 ? { rank, index, host } : null;
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map((entry) => entry.host);
+  }
+
+  function formatHostMeta(host) {
+    const parts = [];
+    if (host.sshTarget) parts.push(host.sshTarget);
+    if (host.address && host.address !== host.sshTarget) parts.push(host.address);
+    if (host.os) parts.push(host.os);
+    if (Array.isArray(host.sources) && host.sources.length) parts.push(host.sources.join(" · "));
+    return parts.join(" · ");
+  }
+
   function matchingSlashCommands(query) {
     const q = (query || "").trim().toLowerCase();
     if (!q) return slashCommands;
@@ -1408,6 +1491,7 @@
     slashActiveIndex = 0;
     slashInput = null;
     slashMenuEl = null;
+    activeMenuKind = null;
   }
 
   function applySlashCommand(name) {
@@ -1426,16 +1510,62 @@
     hideSlashMenu();
   }
 
+  function applyHostToken(token) {
+    const input = slashInput;
+    if (!input) return;
+    const text = input.value;
+    const caret = input.selectionStart ?? text.length;
+    const found = findHostQuery(text.slice(0, caret));
+    if (!found) return;
+    const before = text.slice(0, found.start);
+    const after = text.slice(caret);
+    input.value = `${before}#${token} ${after}`.replace(/[ \t]+$/u, " ");
+    input.focus();
+    const next = found.start + token.length + 2;
+    input.setSelectionRange(next, next);
+    hideSlashMenu();
+  }
+
   function renderSlashMenuFor(input, menu) {
     slashInput = input;
     slashMenuEl = menu;
     const caret = input.selectionStart ?? input.value.length;
-    const found = findSlashQuery(input.value.slice(0, caret));
-    if (!found) {
+    const prefix = input.value.slice(0, caret);
+    const foundSlash = findSlashQuery(prefix);
+    const foundHost = foundSlash ? null : findHostQuery(prefix);
+    if (!foundSlash && !foundHost) {
       hideSlashMenu();
       return;
     }
-    const matches = matchingSlashCommands(found.query);
+    if (foundHost) {
+      activeMenuKind = "host";
+      const matches = matchingKnownHosts(foundHost.query);
+      if (!matches.length) {
+        hideSlashMenu();
+        return;
+      }
+      if (slashActiveIndex >= matches.length) slashActiveIndex = 0;
+      menu.innerHTML = "";
+      matches.forEach((host, index) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `slash-item${index === slashActiveIndex ? " active" : ""}`;
+        btn.setAttribute("role", "option");
+        btn.dataset.value = host.token;
+        btn.innerHTML = `<strong>#${escapeHtml(host.token)}</strong><span>${escapeHtml(formatHostMeta(host))}</span>`;
+        btn.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          slashInput = input;
+          slashMenuEl = menu;
+          applyHostToken(host.token);
+        });
+        menu.appendChild(btn);
+      });
+      menu.classList.remove("hidden");
+      return;
+    }
+    activeMenuKind = "slash";
+    const matches = matchingSlashCommands(foundSlash.query);
     if (!matches.length) {
       hideSlashMenu();
       return;
@@ -1447,6 +1577,7 @@
       btn.type = "button";
       btn.className = `slash-item${index === slashActiveIndex ? " active" : ""}`;
       btn.setAttribute("role", "option");
+      btn.dataset.value = cmd.name;
       btn.innerHTML = `<strong>/${escapeHtml(cmd.name)}</strong><span>${escapeHtml(cmd.description || "")}</span>`;
       btn.addEventListener("mousedown", (ev) => {
         ev.preventDefault();
@@ -1482,10 +1613,14 @@
       } else if (ev.key === "Enter" || ev.key === "Tab") {
         ev.preventDefault();
         const active = items[slashActiveIndex];
-        const name = active?.querySelector("strong")?.textContent?.replace(/^\//, "") || "";
-        if (name) {
+        const value = active?.dataset?.value || "";
+        if (value) {
           slashInput = input;
-          applySlashCommand(name);
+          if (activeMenuKind === "host") {
+            applyHostToken(value);
+          } else {
+            applySlashCommand(value);
+          }
         }
       } else if (ev.key === "Escape") {
         hideSlashMenu();

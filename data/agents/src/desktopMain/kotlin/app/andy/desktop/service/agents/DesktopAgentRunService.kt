@@ -18,6 +18,8 @@ import app.andy.model.AgentModelOption
 import app.andy.model.AgentProviderDefaults
 import app.andy.model.AgentMessageDeliveryMode
 import app.andy.model.AgentQueuedFollowUp
+import app.andy.model.KnownHost
+import app.andy.model.findReferencedKnownHosts
 import app.andy.model.AgentAttachment
 import app.andy.model.AgentProviderQuota
 import app.andy.model.AgentQuotaSource
@@ -201,6 +203,7 @@ class DesktopAgentRunService(
     /** Managed evidence bundle root (§4), mirroring [app.andy.desktop.service.DesktopInvestigationEvidenceService]. */
     private val evidenceRootDir: File = File(System.getProperty("user.home"), ".andy/evidence"),
     private val chatAttachments: ChatAttachmentService = DesktopChatAttachmentService(),
+    private val knownHostsProvider: (suspend (forceRefresh: Boolean) -> List<KnownHost>)? = null,
 ) : AgentRunService, ProjectWorkflowService {
     private class TaskHandle(
         @Volatile var job: Job? = null,
@@ -228,6 +231,32 @@ class DesktopAgentRunService(
 
     private val _providerQuotas = MutableStateFlow<Map<AgentKind, AgentProviderQuota>>(emptyMap())
     override val providerQuotas: StateFlow<Map<AgentKind, AgentProviderQuota>> = _providerQuotas
+
+    private val knownHostDiscovery = KnownHostDiscovery(workspaceStore = workspaceStore)
+    private val _knownHosts = MutableStateFlow<List<KnownHost>>(emptyList())
+    override val knownHosts: StateFlow<List<KnownHost>> = _knownHosts
+
+    override suspend fun loadKnownHosts(forceRefresh: Boolean): List<KnownHost> {
+        val resolved = runCatching {
+            when {
+                knownHostsProvider != null -> knownHostsProvider.invoke(forceRefresh)
+                enableProbes -> knownHostDiscovery.discover(forceRefresh)
+                else -> {
+                    val ws = runCatching { workspaceStore.load() }.getOrNull()
+                    parseSavedSshHosts(
+                        savedTargets = ws?.savedSshTargets.orEmpty(),
+                        targetAliases = ws?.sshTargetAliases.orEmpty(),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        _knownHosts.value = resolved
+        return resolved
+    }
+
+    override fun refreshKnownHosts() {
+        scope.launch { loadKnownHosts(forceRefresh = true) }
+    }
 
     private val _quotaAccess = MutableStateFlow(AgentQuotaAccess())
     override val quotaAccess: StateFlow<AgentQuotaAccess> = _quotaAccess
@@ -412,11 +441,15 @@ class DesktopAgentRunService(
             refreshCliStatuses()
             refreshSlashCommandsForReadyProviders()
             watchLocalModelSettings()
+            watchKnownHostSettings()
             // Only probe the OS keychain where probes are enabled; attach-only bridges and tests
             // must not spawn a keychain subprocess at construction.
             if (enableProbes) {
                 scope.launch(Dispatchers.IO) {
                     _openRouterKeyPresent.value = OpenRouterCredentialStore.isPresent()
+                }
+                scope.launch(Dispatchers.IO) {
+                    loadKnownHosts()
                 }
             }
             scope.launch(Dispatchers.IO) {
@@ -1452,6 +1485,11 @@ class DesktopAgentRunService(
         val resolvedCwd = withContext(Dispatchers.IO) {
             resolvedExistingWorktree ?: AgentScratchWorkspace.resolveCwd(originDirectory)
         }
+        val referencedHosts = if ('#' in draft.prompt) {
+            findReferencedKnownHosts(draft.prompt, loadKnownHosts())
+        } else {
+            emptyList()
+        }
         var task = AgentTask(
             id = id,
             title = importedCursorWorkspace?.title?.takeIf { it.isNotBlank() }
@@ -1469,7 +1507,7 @@ class DesktopAgentRunService(
             workflowTaskId = draft.workflowTaskId,
             workflowStage = draft.workflowStage,
             workflowAttempt = draft.workflowAttempt,
-            attachAndyMcp = draft.attachAndyMcp,
+            attachAndyMcp = draft.attachAndyMcp || referencedHosts.isNotEmpty(),
             autonomy = draft.autonomy,
             sandboxMode = draft.sandboxMode,
             planMode = draft.planMode,
@@ -1481,6 +1519,7 @@ class DesktopAgentRunService(
             imagePaths = draft.imagePaths,
             attachments = draft.attachments,
             skills = draft.skills.filter { it.path in discoveredSkillPaths },
+            hostHints = referencedHosts,
             goal = draft.goal,
             maxBudgetUsd = draft.maxBudgetUsd,
             contextBundleIds = draft.contextBundleIds,
@@ -1757,7 +1796,12 @@ class DesktopAgentRunService(
         if (stoppedSince(taskId, stopEpoch)) return
         val task = currentTask(taskId) ?: return
         if (task.lane == AgentLaneKind.Acp) {
-            val raw = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments).prompt
+            val referencedHosts = if ('#' in followUp) {
+                findReferencedKnownHosts(followUp, loadKnownHosts())
+            } else {
+                emptyList()
+            }
+            val raw = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments, referencedHosts).prompt
             val acpFollowUp = chatAttachments.spilloverPromptIfNeeded(taskId, task.cwd, raw)
             if (stoppedSince(taskId, stopEpoch)) return
             updateTask(taskId) {
@@ -1828,7 +1872,12 @@ class DesktopAgentRunService(
         val task = currentTask(taskId) ?: return
         val adapter = adapters[task.runtimeKind()] ?: return
 
-        val followUpCli = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments)
+        val referencedHosts = if ('#' in followUp) {
+            findReferencedKnownHosts(followUp, loadKnownHosts())
+        } else {
+            emptyList()
+        }
+        val followUpCli = task.followUpCliPayload(followUp, imagePaths, selectedSkills, attachments, referencedHosts)
         val followUpForCli = chatAttachments.spilloverPromptIfNeeded(taskId, task.cwd, followUpCli.prompt)
         val followUpImagePathsForCli = followUpCli.imagePaths
 
@@ -1846,7 +1895,7 @@ class DesktopAgentRunService(
                 )
             }
             appendEvents(taskId, listOf(AgentEvent.UserMessage(now, followUp, selectedSkills, imagePaths, attachments)))
-            val liveText = task.followUpPromptForLiveTerminal(followUp, imagePaths, selectedSkills, attachments)
+            val liveText = task.followUpPromptForLiveTerminal(followUp, imagePaths, selectedSkills, attachments, referencedHosts)
             // A tmux session can outlive the app that spawned it. Mount a viewer before
             // typing so a chat resumed from read-only replay comes back interactive.
             attachTerminalIfNeeded(taskId)
@@ -2444,7 +2493,13 @@ class DesktopAgentRunService(
 
         // A retry is a fresh run of the same chat, rather than a provider-specific
         // resume. In particular, Claude needs a new caller-assigned session id.
+        val retryHosts = if (task.hostHints.isEmpty() && '#' in task.prompt) {
+            findReferencedKnownHosts(task.prompt, loadKnownHosts())
+        } else {
+            task.hostHints
+        }
         val retried = task.copy(
+            hostHints = retryHosts,
             status = null,
             vendorSessionId = null,
             startedAtMillis = null,
@@ -4599,6 +4654,20 @@ class DesktopAgentRunService(
             current.filterKeys { !it.isModelBackend } + localModels
         }
         AgentModelCatalog.publishDiscovered(_providerModels.value)
+    }
+
+    private fun watchKnownHostSettings() {
+        val stateFlow = workspaceStore.state ?: return
+        scope.launch {
+            ready.await()
+            var lastKey: Pair<List<String>, Map<String, String>>? = null
+            stateFlow.collect { ws ->
+                val key = ws.savedSshTargets to ws.sshTargetAliases
+                if (key == lastKey) return@collect
+                lastKey = key
+                loadKnownHosts(forceRefresh = false)
+            }
+        }
     }
 
     private fun watchLocalModelSettings() {

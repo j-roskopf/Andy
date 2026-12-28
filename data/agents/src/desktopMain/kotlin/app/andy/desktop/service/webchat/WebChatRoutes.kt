@@ -369,6 +369,37 @@ internal fun Application.installWebChatRoutes(
                 )
             }
 
+            get("/hosts") {
+                val agents = agentRuns()
+                    ?: return@get call.respondJsonError(
+                        HttpStatusCode.ServiceUnavailable,
+                        "agent services unavailable",
+                    )
+                val refresh = call.request.queryParameters["refresh"]?.toBooleanStrictOrNull() == true
+                val hosts = agents.loadKnownHosts(forceRefresh = refresh)
+                call.respondText(
+                    buildJsonArray {
+                        hosts.forEach { host ->
+                            add(
+                                buildJsonObject {
+                                    put("token", host.token)
+                                    put("displayName", host.displayName)
+                                    put("sshTarget", host.sshTarget)
+                                    host.address?.let { put("address", it) }
+                                    host.user?.let { put("user", it) }
+                                    host.port?.let { put("port", it) }
+                                    host.os?.let { put("os", it) }
+                                    putJsonArray("sources") {
+                                        host.sources.forEach { add(JsonPrimitive(it.name)) }
+                                    }
+                                },
+                            )
+                        }
+                    }.toString(),
+                    ContentType.Application.Json,
+                )
+            }
+
             get("/slash-commands") {
                 val agents = agentRuns()
                     ?: return@get call.respondText(

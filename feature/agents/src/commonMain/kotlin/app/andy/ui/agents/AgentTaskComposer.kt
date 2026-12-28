@@ -85,6 +85,9 @@ import app.andy.model.agentModelMenuSections
 import app.andy.model.defaultSandboxMode
 import app.andy.model.hasAvailableAgentProvider
 import app.andy.model.HostSearchResult
+import app.andy.model.KnownHost
+import app.andy.model.filterKnownHosts
+import app.andy.model.findReferencedKnownHosts
 import app.andy.model.labelFor
 import app.andy.model.parseAgentGoalCommand
 import app.andy.model.resolvePersistedTaskGoal
@@ -499,6 +502,18 @@ private fun rememberAgentTaskComposerForm(
         hostFiles = services.hostFiles,
         roots = listOfNotNull(directory),
     )
+    val hostMention = if (slashCommand == null && fileMention == null) {
+        findComposerHostMention(state.prompt)
+    } else {
+        null
+    }
+    val knownHosts = composerKnownHosts(
+        agentRuns = services.agentRuns,
+        active = hostMention != null,
+    )
+    val matchingHosts = remember(hostMention?.query, knownHosts) {
+        hostMention?.let { filterKnownHosts(knownHosts, it.query) }.orEmpty()
+    }
     val selectedSkills = remember(state.prompt, availableSkills) {
         availableSkills.filter { skill -> state.prompt.referencesComposerSkill(skill) }
     }
@@ -618,6 +633,9 @@ private fun rememberAgentTaskComposerForm(
         matchingSkills = matchingSkills,
         fileMention = fileMention,
         mentionResults = mentionResults,
+        hostMention = hostMention,
+        knownHosts = knownHosts,
+        matchingHosts = matchingHosts,
         selectedSkills = selectedSkills,
         hasAvailableProvider = hasAvailableProvider,
         canSubmit = canSubmit,
@@ -642,6 +660,9 @@ private class AgentTaskComposerForm(
     val matchingSkills: List<AgentSkill>,
     val fileMention: ComposerFileMention?,
     val mentionResults: List<HostSearchResult>,
+    val hostMention: ComposerHostMention?,
+    val knownHosts: List<KnownHost>,
+    val matchingHosts: List<KnownHost>,
     val selectedSkills: List<AgentSkill>,
     val hasAvailableProvider: Boolean,
     val canSubmit: Boolean,
@@ -662,7 +683,7 @@ private class AgentTaskComposerForm(
             useWorktree = state.useWorktree,
             baseWorktreeTaskId = state.baseWorktreeTaskId,
             baseRef = state.worktreeBaseRef?.takeIf { state.useWorktree },
-            attachAndyMcp = state.attachMcp,
+            attachAndyMcp = state.attachMcp || findReferencedKnownHosts(state.prompt, knownHosts).isNotEmpty(),
             autonomy = state.autonomy,
             sandboxMode = state.sandboxMode,
             planMode = state.planMode,
@@ -708,6 +729,13 @@ private class AgentTaskComposerForm(
         state.skillMenuDismissed = true
     }
 
+    fun selectHostMention(host: KnownHost) {
+        val mention = hostMention ?: return
+        state.promptValue = insertHostMention(state.prompt, mention, host)
+        state.skillMenuDismissed = true
+        state.attachMcp = true
+    }
+
     fun selectSlashAt(index: Int) {
         val commandCount = matchingCommands.size
         if (index < commandCount) {
@@ -719,6 +747,10 @@ private class AgentTaskComposerForm(
 
     fun selectMentionAt(index: Int) {
         mentionResults.getOrNull(index)?.let(::selectFileMention)
+    }
+
+    fun selectHostAt(index: Int) {
+        matchingHosts.getOrNull(index)?.let(::selectHostMention)
     }
 
     fun stageLargePaste(text: String) {
@@ -750,6 +782,7 @@ private fun rememberComposerSlashHighlight(form: AgentTaskComposerForm) =
         agent = form.state.agent,
         availableSkills = form.availableSkills,
         availableCommands = form.availableCommands,
+        knownHosts = form.knownHosts,
     )
 
 @Composable
@@ -757,6 +790,7 @@ fun rememberComposerSlashHighlight(
     agent: AgentKind,
     availableSkills: List<AgentSkill>,
     availableCommands: List<AgentNativeSlashCommand> = mergedComposerSlashCommands(agent, emptyList()),
+    knownHosts: List<KnownHost> = emptyList(),
 ): VisualTransformation {
     val menuSkills = remember(availableSkills, availableCommands) {
         composerSkillsForSlashMenu(availableSkills, availableCommands)
@@ -765,9 +799,13 @@ fun rememberComposerSlashHighlight(
     val commandNames = remember(availableCommands) {
         availableCommands.mapTo(linkedSetOf()) { it.name.composerCommandName() }
     }
+    val hostTokens = remember(knownHosts) {
+        knownHosts.mapTo(linkedSetOf()) { it.token }
+    }
     return rememberComposerSlashHighlight(
         skillNames = skillNames,
         commandNames = commandNames,
+        hostTokens = hostTokens,
     )
 }
 
@@ -775,13 +813,16 @@ fun rememberComposerSlashHighlight(
 fun rememberComposerSlashHighlight(
     skillNames: Set<String>,
     commandNames: Set<String>,
-) = remember(skillNames, commandNames, Cyan, Green, Yellow, TextPrimary) {
+    hostTokens: Set<String> = emptySet(),
+) = remember(skillNames, commandNames, hostTokens, Cyan, Green, Yellow, ComposerHostTokenColor, TextPrimary) {
     composerSlashTokenTransformation(
         skillNames = skillNames,
         commandNames = commandNames,
         skillColor = Cyan,
         commandColor = Green,
         mentionColor = Yellow,
+        hostTokens = hostTokens,
+        hostColor = ComposerHostTokenColor,
         markdown = ComposerMarkdownStyles(
             linkColor = Cyan,
             codeColor = TextPrimary,
@@ -824,10 +865,12 @@ private fun AgentChatComposer(
     fun selectSkill(skill: AgentSkill) = form.selectSkill(skill)
     fun selectCommand(command: AgentNativeSlashCommand) = form.selectCommand(command)
     fun selectFileMention(result: HostSearchResult) = form.selectFileMention(result)
+    fun selectHostMention(host: KnownHost) = form.selectHostMention(host)
 
     val slashMenuOpen = form.slashCommand != null && !state.skillMenuDismissed
     val slashMenuCount = form.matchingCommands.size + form.matchingSkills.size
     val mentionMenuOpen = form.fileMention != null && !state.skillMenuDismissed
+    val hostMenuOpen = form.hostMention != null && !state.skillMenuDismissed
     val orchestrationPrefs = remember(slashMenuOpen) {
         form.services.orchestrationPreferences.load()
     }
@@ -837,6 +880,8 @@ private fun AgentChatComposer(
         slashMenuCount,
         form.fileMention?.query,
         form.mentionResults.size,
+        form.hostMention?.query,
+        form.matchingHosts.size,
     ) {
         autocompleteHighlight = 0
     }
@@ -986,10 +1031,13 @@ private fun AgentChatComposer(
                                         slashCount = slashMenuCount,
                                         mentionOpen = mentionMenuOpen,
                                         mentionCount = form.mentionResults.size,
+                                        hostOpen = hostMenuOpen,
+                                        hostCount = form.matchingHosts.size,
                                         highlight = autocompleteHighlight,
                                         onHighlightChange = { autocompleteHighlight = it },
                                         onSelectSlash = form::selectSlashAt,
                                         onSelectMention = form::selectMentionAt,
+                                        onSelectHost = form::selectHostAt,
                                         onDismiss = { state.skillMenuDismissed = true },
                                     )
                                 ) {
@@ -1106,6 +1154,32 @@ private fun AgentChatComposer(
                                 onClick = { selectFileMention(result) },
                             ) {
                                 Text(result.relativePath(), color = Cyan, fontFamily = MonoFont, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = hostMenuOpen,
+                        onDismissRequest = { state.skillMenuDismissed = true },
+                        modifier = Modifier.widthIn(min = 300.dp, max = 460.dp),
+                        properties = PopupProperties(focusable = false),
+                    ) {
+                        Text(
+                            if (form.matchingHosts.isEmpty()) {
+                                "no hosts matching #${form.hostMention?.query.orEmpty()}"
+                            } else {
+                                "hosts matching #${form.hostMention?.query.orEmpty()}"
+                            },
+                            color = TextSecondary,
+                            fontFamily = MonoFont,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                        form.matchingHosts.forEachIndexed { index, host ->
+                            ComposerAutocompleteMenuItem(
+                                selected = index == autocompleteHighlight,
+                                onClick = { selectHostMention(host) },
+                            ) {
+                                ComposerHostMentionMenuContent(host)
                             }
                         }
                     }

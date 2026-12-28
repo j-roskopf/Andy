@@ -1,9 +1,14 @@
 package app.andy.desktop.service.remote
 
+import app.andy.desktop.service.agents.mergeKnownHosts
+import app.andy.desktop.service.agents.parseSshConfig
+import app.andy.desktop.service.agents.parseTailscaleStatusJson
+import app.andy.desktop.service.agents.parseWorkspacePropertiesSavedSshHosts
 import app.andy.desktop.service.agents.skillRootsFor
 import app.andy.model.AgentKind
 import app.andy.model.AgentSkill
 import app.andy.model.GitBranchInfo
+import app.andy.model.KnownHost
 import app.andy.model.WorktreeBaseOption
 import app.andy.model.WorktreeNode
 import app.andy.model.WorkingTreeStatus
@@ -243,5 +248,58 @@ class SshRemoteProbes(
             -1
         }
         return ExecResult(code, stdout, stderr)
+    }
+
+    /**
+     * Fallback host discovery over the active SSH mux when the remote `andyd` predates `host.list`.
+     * Reads remote `~/.andy/workspace.properties`, `~/.ssh/config`, and `tailscale status --json`
+     * in one round-trip.
+     */
+    suspend fun discoverKnownHosts(): List<KnownHost> = withContext(Dispatchers.IO) {
+        val script = """
+            echo '$WS_MARKER'
+            if [ -f "${'$'}HOME/.andy/workspace.properties" ]; then cat "${'$'}HOME/.andy/workspace.properties" 2>/dev/null || true; fi
+            echo '$SSH_MARKER'
+            if [ -f "${'$'}HOME/.ssh/config" ]; then cat "${'$'}HOME/.ssh/config" 2>/dev/null || true; fi
+            echo '$TS_MARKER'
+            TS=${'$'}(command -v tailscale 2>/dev/null || true)
+            if [ -z "${'$'}TS" ] && [ -x /Applications/Tailscale.app/Contents/MacOS/Tailscale ]; then TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale; fi
+            if [ -n "${'$'}TS" ]; then "${'$'}TS" status --json 2>/dev/null || true; fi
+        """.trimIndent()
+        val result = sshShell(script)
+        if (result.exitCode != 0 && result.stdout.isBlank()) return@withContext emptyList()
+        parseRemoteKnownHostProbeOutput(result.stdout)
+    }
+
+    companion object {
+        internal const val WS_MARKER = "___ANDY_HOSTS_WS___"
+        internal const val SSH_MARKER = "___ANDY_HOSTS_SSH___"
+        internal const val TS_MARKER = "___ANDY_HOSTS_TS___"
+
+        internal fun parseRemoteKnownHostProbeOutput(raw: String): List<KnownHost> {
+            val wsIdx = raw.indexOf(WS_MARKER)
+            val sshIdx = raw.indexOf(SSH_MARKER)
+            val tsIdx = raw.indexOf(TS_MARKER)
+            val wsSection = if (wsIdx >= 0 && sshIdx > wsIdx) {
+                raw.substring(wsIdx + WS_MARKER.length, sshIdx).trim()
+            } else {
+                ""
+            }
+            val sshSection = if (sshIdx >= 0 && tsIdx > sshIdx) {
+                raw.substring(sshIdx + SSH_MARKER.length, tsIdx).trim()
+            } else {
+                ""
+            }
+            val tsSection = if (tsIdx >= 0) {
+                raw.substring(tsIdx + TS_MARKER.length).trim()
+            } else {
+                ""
+            }
+            return mergeKnownHosts(
+                savedSsh = parseWorkspacePropertiesSavedSshHosts(wsSection),
+                sshConfig = parseSshConfig(sshSection),
+                tailscale = parseTailscaleStatusJson(tsSection),
+            )
+        }
     }
 }

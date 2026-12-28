@@ -165,6 +165,27 @@ class AgentTranscriptTest {
     }
 
     @Test
+    fun buildUserMessageWithSkillLinksStylesKnownHostMentions() {
+        val hostColor = androidx.compose.ui.graphics.Color(0xFFA78BFA)
+        val text = "are you able to connect to #100.119.214.51 and ignore #999"
+        val annotated = buildUserMessageWithSkillLinks(
+            text = text,
+            skills = emptyList(),
+            find = null,
+            onSkillClick = {},
+            hostTokens = setOf("100.119.214.51"),
+            hostColor = hostColor,
+        )
+        assertEquals(text, annotated.text)
+        val start = text.indexOf("#100.119.214.51")
+        val span = annotated.spanStyles.single { it.start == start }
+        assertEquals(start + "#100.119.214.51".length, span.end)
+        assertEquals(hostColor, span.item.color)
+        assertTrue(span.item.background.alpha > 0f)
+        assertTrue(annotated.spanStyles.none { it.start == text.indexOf("#999") })
+    }
+
+    @Test
     fun storedPromptStillVisibleWhenFollowUpExistsButOriginalMissing() {
         assertTrue(
             shouldDisplayOriginalPrompt(

@@ -643,6 +643,7 @@ private val NoViewingTask: StateFlow<String?> = MutableStateFlow(null)
 private val NoLocalModelBackends: StateFlow<Map<AgentKind, Boolean>> = MutableStateFlow(emptyMap())
 private val NoOpenRouterKey: StateFlow<Boolean> = MutableStateFlow(false)
 private val DefaultTerminalSessionsRevision: StateFlow<Long> = MutableStateFlow(0L)
+private val NoKnownHosts: StateFlow<List<KnownHost>> = MutableStateFlow(emptyList())
 
 interface AgentRunService {
     val tasks: StateFlow<List<AgentTask>>
@@ -705,6 +706,16 @@ interface AgentRunService {
     fun knownSkillNames(directory: String?): StateFlow<Set<String>> = MutableStateFlow(emptySet())
     /** Re-scans the provider's skill locations after an external installation. */
     fun refreshSkills(agent: AgentKind, directory: String?)
+    /**
+     * Remote hosts known to and accessible from the machine executing agent tasks
+     * (Andy saved SSH targets, `~/.ssh/config` hosts, and online Tailscale peers),
+     * backing `#host` autocomplete and prompt hint resolution.
+     */
+    val knownHosts: StateFlow<List<KnownHost>> get() = NoKnownHosts
+    /** Suspends until known hosts are discovered (or returns cached results when fresh). */
+    suspend fun loadKnownHosts(forceRefresh: Boolean = false): List<KnownHost> = knownHosts.value
+    /** Triggers an asynchronous refresh of [knownHosts]. */
+    fun refreshKnownHosts() = Unit
     suspend fun createAndStart(draft: AgentTaskDraft): AgentTask
     fun stop(taskId: String)
     /** Manually completes an active workflow build run and advances the project workflow. */

@@ -260,6 +260,23 @@ private val ClaudeCodeHaikuEfforts = listOf(
     AgentReasoningEffort.High,
 )
 
+private val ClaudeCodeHaiku55Efforts = listOf(
+    AgentReasoningEffort.Low,
+    AgentReasoningEffort.Medium,
+    AgentReasoningEffort.High,
+    AgentReasoningEffort.ExtraHigh,
+    AgentReasoningEffort.Max,
+)
+
+/** Codex's GPT-6 family rescales low→max for the CLI's fixed effort dial. */
+private val CodexGpt6Efforts = listOf(
+    AgentReasoningEffort.Low,
+    AgentReasoningEffort.Medium,
+    AgentReasoningEffort.High,
+    AgentReasoningEffort.ExtraHigh,
+    AgentReasoningEffort.Max,
+)
+
 /** Pi's `openai-codex` models expose the full thinking dial. */
 private val PiCodexEfforts = listOf(
     AgentReasoningEffort.None,
@@ -281,7 +298,7 @@ private val CursorClaudeEfforts = listOf(
 )
 
 /** Primary Claude Code models shown before the "More models" submenu in Claude Code itself. */
-const val ClaudeCodePrimaryModelCount = 5
+const val ClaudeCodePrimaryModelCount = 6
 
 data class AgentModelOption(
     /** Model identifier passed to the provider CLI, before any provider-specific variant syntax. */
@@ -321,7 +338,14 @@ object AgentModelCatalog {
 
     fun options(agent: AgentKind): List<AgentModelOption> = when (agent) {
         AgentKind.Codex -> listOf(
-            AgentModelOption("gpt-6-astra", "GPT-6 Astra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max)),
+            AgentModelOption("gpt-6.3-astra", "GPT-6.3 Astra", CodexGpt6Efforts),
+            AgentModelOption("gpt-6.2-sol", "GPT-6.2 Sol", CodexGpt6Efforts),
+            AgentModelOption("gpt-6.1-terra", "GPT-6.1 Terra", CodexGpt6Efforts),
+            AgentModelOption("gpt-6-luna", "GPT-6 Luna", CodexGpt6Efforts),
+            AgentModelOption("gpt-6.2-astra", "GPT-6.2 Astra", CodexGpt6Efforts),
+            AgentModelOption("gpt-6-astra", "GPT-6 Astra", CodexGpt6Efforts),
+            AgentModelOption("gpt-6.1-sol", "GPT-6.1 Sol", CodexGpt6Efforts),
+            AgentModelOption("gpt-6-sol", "GPT-6 Sol", CodexGpt6Efforts),
             AgentModelOption("gpt-5.6-sol", "GPT-5.6 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max)),
             AgentModelOption("gpt-5.6-terra", "GPT-5.6 Terra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("gpt-5.6-luna", "GPT-5.6 Luna", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
@@ -329,11 +353,16 @@ object AgentModelCatalog {
             AgentModelOption("gpt-5.2-codex", "GPT-5.2-Codex", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh)),
         )
         AgentKind.ClaudeCode -> listOf(
+            AgentModelOption("claude-opus-5-6", "Opus 5.6", ClaudeCodeEfforts),
             AgentModelOption("claude-opus-5-5", "Opus 5.5", ClaudeCodeEfforts),
+            AgentModelOption("claude-sonnet-5-6", "Sonnet 5.6", ClaudeCodeEfforts),
+            AgentModelOption("claude-sonnet-5-5", "Sonnet 5.5", ClaudeCodeEfforts),
+            AgentModelOption("claude-fable-5-2", "Fable 5.2", ClaudeCodeEfforts),
+            AgentModelOption("claude-haiku-5-5", "Haiku 5.5", ClaudeCodeHaiku55Efforts),
             AgentModelOption("claude-fable-5-1", "Fable 5.1", ClaudeCodeEfforts),
-            AgentModelOption("claude-opus-5", "Opus 5", ClaudeCodeEfforts),
-            AgentModelOption("claude-sonnet-5", "Sonnet 5", ClaudeCodeEfforts),
             AgentModelOption("claude-haiku-4-5", "Haiku 4.5", ClaudeCodeHaikuEfforts),
+            AgentModelOption("claude-sonnet-5", "Sonnet 5", ClaudeCodeEfforts),
+            AgentModelOption("claude-opus-5", "Opus 5", ClaudeCodeEfforts),
             AgentModelOption("claude-fable-5", "Fable 5", ClaudeCodeEfforts),
             AgentModelOption("claude-opus-4-8", "Opus 4.8", ClaudeCodeEfforts),
             AgentModelOption("claude-opus-4-7", "Opus 4.7", ClaudeCodeEfforts),
@@ -343,12 +372,24 @@ object AgentModelCatalog {
         AgentKind.Cursor -> listOf(
             AgentModelOption("auto", "Auto", emptyList()),
             AgentModelOption("composer-2.5", "Composer 2.5", emptyList(), supportsFastMode = true),
+            AgentModelOption("claude-opus-5-6", "Opus 5.6", CursorClaudeEfforts),
             AgentModelOption("claude-opus-5-5", "Opus 5.5", CursorClaudeEfforts, supportsFastMode = true),
+            AgentModelOption("claude-sonnet-5-6", "Sonnet 5.6", CursorClaudeEfforts),
+            AgentModelOption("claude-sonnet-5-5", "Sonnet 5.5", CursorClaudeEfforts),
+            AgentModelOption("claude-fable-5-2", "Fable 5.2", CursorClaudeEfforts, supportsFastMode = true),
             AgentModelOption("claude-opus-5", "Opus 5", CursorClaudeEfforts, supportsFastMode = true),
             AgentModelOption("claude-fable-5-1", "Fable 5.1", CursorClaudeEfforts, supportsFastMode = true),
             AgentModelOption("claude-fable-5", "Fable 5", CursorClaudeEfforts, supportsFastMode = true),
             AgentModelOption("claude-sonnet-5", "Sonnet 5", CursorClaudeEfforts, supportsFastMode = true),
             AgentModelOption("claude-opus-4-8", "Opus 4.8", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh), supportsFastMode = true),
+            AgentModelOption("gpt-6.3-astra", "GPT-6.3 Astra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
+            AgentModelOption("gpt-6.2-sol", "GPT-6.2 Sol", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
+            AgentModelOption("gpt-6.2-astra", "GPT-6.2 Astra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
+            AgentModelOption("gpt-6.1-sol", "GPT-6.1 Sol", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
+            AgentModelOption("gpt-6.1-terra", "GPT-6.1 Terra", listOf(AgentReasoningEffort.None, AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
+            AgentModelOption("gpt-6-luna", "GPT-6 Luna", listOf(AgentReasoningEffort.None, AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
+            AgentModelOption("gpt-6-sol", "GPT-6 Sol", listOf(AgentReasoningEffort.None, AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
+            AgentModelOption("gpt-6-astra", "GPT-6 Astra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh, AgentReasoningEffort.Max), supportsFastMode = true),
             AgentModelOption("gpt-5.6-sol", "GPT-5.6 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh), supportsFastMode = true),
             AgentModelOption("gpt-5.6-terra", "GPT-5.6 Terra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh), supportsFastMode = true),
             AgentModelOption("gpt-5.6-luna", "GPT-5.6 Luna", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High, AgentReasoningEffort.ExtraHigh), supportsFastMode = true),
@@ -365,16 +406,30 @@ object AgentModelCatalog {
             AgentModelOption("gemini-3.6-flash", "Gemini 3.6 Flash", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("gemini-3.5-flash", "Gemini 3.5 Flash", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("gemini-3.1-pro", "Gemini 3.1 Pro", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.High)),
+            AgentModelOption("claude-opus-5-5", "Claude Opus 5.5", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("claude-sonnet-5-5", "Claude Sonnet 5.5", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("claude-sonnet-4-6", "Claude Sonnet 4.6", emptyList()),
             AgentModelOption("claude-opus-4-6-thinking", "Claude Opus 4.6", emptyList()),
             AgentModelOption("gpt-oss-120b", "GPT-OSS 120B", listOf(AgentReasoningEffort.Medium)),
         )
         AgentKind.OpenCode -> listOf(
             AgentModelOption("opencode/gpt-5.4-mini", "GPT-5.4 Mini (Zen)", emptyList()),
+            AgentModelOption("anthropic/claude-opus-5-6", "Claude Opus 5.6", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-sonnet-5-6", "Claude Sonnet 5.6", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("anthropic/claude-opus-5-5", "Claude Opus 5.5", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-fable-5-2", "Claude Fable 5.2", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-haiku-5-5", "Claude Haiku 5.5", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("anthropic/claude-fable-5-1", "Claude Fable 5.1", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("anthropic/claude-sonnet-5", "Claude Sonnet 5", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("anthropic/claude-opus-4-8", "Claude Opus 4.8", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.3-astra", "GPT-6.3 Astra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.2-sol", "GPT-6.2 Sol", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.2-astra", "GPT-6.2 Astra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.1-terra", "GPT-6.1 Terra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.1-sol", "GPT-6.1 Sol", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6-luna", "GPT-6 Luna", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6-sol", "GPT-6 Sol", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("openai/gpt-6-astra", "GPT-6 Astra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("openai/gpt-5.6-sol", "GPT-5.6 Sol", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("openai/gpt-5.6-terra", "GPT-5.6 Terra", listOf(AgentReasoningEffort.Low, AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
@@ -383,6 +438,11 @@ object AgentModelCatalog {
             AgentModelOption("google/gemini-3.1-pro", "Gemini 3.1 Pro", emptyList()),
         )
         AgentKind.Pi -> listOf(
+            AgentModelOption("openai-codex/gpt-6.3-astra", "GPT-6.3 Astra (openai-codex)", PiCodexEfforts),
+            AgentModelOption("openai-codex/gpt-6.2-sol", "GPT-6.2 Sol (openai-codex)", PiCodexEfforts),
+            AgentModelOption("openai-codex/gpt-6.2-astra", "GPT-6.2 Astra (openai-codex)", PiCodexEfforts),
+            AgentModelOption("openai-codex/gpt-6.1-terra", "GPT-6.1 Terra (openai-codex)", PiCodexEfforts),
+            AgentModelOption("openai-codex/gpt-6.1-sol", "GPT-6.1 Sol (openai-codex)", PiCodexEfforts),
             AgentModelOption("openai-codex/gpt-6-astra", "GPT-6 Astra (openai-codex)", PiCodexEfforts),
             AgentModelOption("openai-codex/gpt-6-sol", "GPT-6 Sol (openai-codex)", PiCodexEfforts),
             AgentModelOption("openai-codex/gpt-6-luna", "GPT-6 Luna (openai-codex)", PiCodexEfforts),
@@ -392,6 +452,11 @@ object AgentModelCatalog {
             AgentModelOption("openai-codex/gpt-5.5", "GPT-5.5 (openai-codex)", PiCodexEfforts),
             AgentModelOption("openai-codex/gpt-5.4", "GPT-5.4 (openai-codex)", PiCodexEfforts),
             AgentModelOption("openai-codex/gpt-5.4-mini", "GPT-5.4 Mini (openai-codex)", PiCodexEfforts),
+            AgentModelOption("anthropic/claude-opus-5-6", "Claude Opus 5.6", PiCodexEfforts),
+            AgentModelOption("anthropic/claude-sonnet-5-6", "Claude Sonnet 5.6", PiCodexEfforts),
+            AgentModelOption("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", PiCodexEfforts),
+            AgentModelOption("anthropic/claude-fable-5-2", "Claude Fable 5.2", PiCodexEfforts),
+            AgentModelOption("anthropic/claude-haiku-5-5", "Claude Haiku 5.5", PiCodexEfforts),
             AgentModelOption(
                 "anthropic/claude-sonnet-4-5",
                 "Claude Sonnet 4.5",
@@ -400,21 +465,49 @@ object AgentModelCatalog {
             AgentModelOption("google/gemini-2.5-pro", "Gemini 2.5 Pro", emptyList()),
         )
         AgentKind.Hermes -> listOf(
+            AgentModelOption("anthropic/claude-opus-5-6", "Claude Opus 5.6", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-sonnet-5-6", "Claude Sonnet 5.6", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-fable-5-2", "Claude Fable 5.2", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-haiku-5-5", "Claude Haiku 5.5", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("anthropic/claude-opus-5-5", "Claude Opus 5.5", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("anthropic/claude-sonnet-5", "Claude Sonnet 5", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("anthropic/claude-sonnet-4", "Claude Sonnet 4", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.3-astra", "GPT-6.3 Astra", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.2-sol", "GPT-6.2 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.2-astra", "GPT-6.2 Astra", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.1-terra", "GPT-6.1 Terra", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.1-sol", "GPT-6.1 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6-luna", "GPT-6 Luna", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6-sol", "GPT-6 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("openai/gpt-6-astra", "GPT-6 Astra", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("openai/gpt-5.6-sol", "GPT-5.6 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("openai/gpt-5.5", "GPT-5.5", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
         )
         AgentKind.OpenClaw -> listOf(
+            AgentModelOption("openai/gpt-6.3-astra", "GPT-6.3 Astra", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.2-sol", "GPT-6.2 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6.1-terra", "GPT-6.1 Terra", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("openai/gpt-6-luna", "GPT-6 Luna", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
             AgentModelOption("openai/gpt-5.6-sol", "GPT-5.6 Sol", listOf(AgentReasoningEffort.Medium, AgentReasoningEffort.High)),
+            AgentModelOption("anthropic/claude-opus-5-6", "Claude Opus 5.6", emptyList()),
+            AgentModelOption("anthropic/claude-sonnet-5-6", "Claude Sonnet 5.6", emptyList()),
             AgentModelOption("anthropic/claude-sonnet-4-6", "Claude Sonnet 4.6", emptyList()),
         )
         AgentKind.Goose -> listOf(
+            AgentModelOption("anthropic/claude-opus-5-6", "Claude Opus 5.6", emptyList()),
+            AgentModelOption("anthropic/claude-sonnet-5-6", "Claude Sonnet 5.6", emptyList()),
+            AgentModelOption("anthropic/claude-fable-5-2", "Claude Fable 5.2", emptyList()),
+            AgentModelOption("anthropic/claude-haiku-5-5", "Claude Haiku 5.5", emptyList()),
+            AgentModelOption("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", emptyList()),
             AgentModelOption("anthropic/claude-opus-5-5", "Claude Opus 5.5", emptyList()),
             AgentModelOption("anthropic/claude-sonnet-4-5", "Claude Sonnet 4.5", emptyList()),
             AgentModelOption("anthropic/claude-opus-4-6", "Claude Opus 4.6", emptyList()),
+            AgentModelOption("openai/gpt-6.3-astra", "GPT-6.3 Astra", emptyList()),
+            AgentModelOption("openai/gpt-6.2-sol", "GPT-6.2 Sol", emptyList()),
+            AgentModelOption("openai/gpt-6.1-terra", "GPT-6.1 Terra", emptyList()),
+            AgentModelOption("openai/gpt-6.1-sol", "GPT-6.1 Sol", emptyList()),
+            AgentModelOption("openai/gpt-6-luna", "GPT-6 Luna", emptyList()),
             AgentModelOption("openai/gpt-6-astra", "GPT-6 Astra", emptyList()),
             AgentModelOption("openai/gpt-5.4", "GPT-5.4", emptyList()),
             AgentModelOption("google/gemini-2.5-pro", "Gemini 2.5 Pro", emptyList()),
@@ -446,15 +539,20 @@ internal fun normalizeModelId(agent: AgentKind, selected: String): String = when
  * Aliases still work when passed directly to the CLI; normalization keeps catalog lookups stable.
  */
 internal fun claudeModelBaseId(selected: String): String = when (selected) {
-    "Opus", "opus" -> "claude-opus-5-5"
-    "Sonnet", "sonnet" -> "claude-sonnet-5"
-    "Haiku", "haiku" -> "claude-haiku-4-5"
-    "Fable", "fable" -> "claude-fable-5-1"
+    "Opus", "opus" -> "claude-opus-5-6"
+    "Sonnet", "sonnet" -> "claude-sonnet-5-6"
+    "Haiku", "haiku" -> "claude-haiku-5-5"
+    "Fable", "fable" -> "claude-fable-5-2"
+    "Opus 5.6", "claude-opus-5-6" -> "claude-opus-5-6"
     "Opus 5.5", "claude-opus-5-5" -> "claude-opus-5-5"
+    "Sonnet 5.6", "claude-sonnet-5-6" -> "claude-sonnet-5-6"
+    "Sonnet 5.5", "claude-sonnet-5-5" -> "claude-sonnet-5-5"
+    "Fable 5.2", "claude-fable-5-2" -> "claude-fable-5-2"
     "Fable 5.1", "claude-fable-5-1" -> "claude-fable-5-1"
+    "Haiku 5.5", "claude-haiku-5-5" -> "claude-haiku-5-5"
     "Opus 5", "claude-opus-5" -> "claude-opus-5"
     "Sonnet 5", "claude-sonnet-5" -> "claude-sonnet-5"
-    "Haiku 4.5", "claude-haiku-4-5" -> "claude-haiku-4-5"
+    "Haiku 4.5", "claude-haiku-4-5", "claude-haiku-4-5-20251001" -> "claude-haiku-4-5"
     "Fable 5", "claude-fable-5" -> "claude-fable-5"
     "Opus 4.8", "claude-opus-4-8" -> "claude-opus-4-8"
     "Opus 4.7", "claude-opus-4-7" -> "claude-opus-4-7"
@@ -470,12 +568,24 @@ internal fun claudeModelBaseId(selected: String): String = when (selected) {
 internal fun cursorModelBaseId(selected: String): String = when (selected) {
     "Auto", "auto" -> "auto"
     "Composer 2.5", "composer-2.5" -> "composer-2.5"
+    "Opus 5.6", "claude-opus-5-6" -> "claude-opus-5-6"
     "Opus 5.5", "claude-opus-5-5" -> "claude-opus-5-5"
+    "Sonnet 5.6", "claude-sonnet-5-6" -> "claude-sonnet-5-6"
+    "Sonnet 5.5", "claude-sonnet-5-5" -> "claude-sonnet-5-5"
+    "Fable 5.2", "claude-fable-5-2" -> "claude-fable-5-2"
     "Opus 5", "claude-opus-5" -> "claude-opus-5"
     "Fable 5.1", "claude-fable-5-1" -> "claude-fable-5-1"
     "Fable 5", "claude-fable-5" -> "claude-fable-5"
     "Sonnet 5", "claude-sonnet-5" -> "claude-sonnet-5"
     "Opus 4.8", "claude-opus-4-8" -> "claude-opus-4-8"
+    "GPT-6.3 Astra", "gpt-6.3-astra" -> "gpt-6.3-astra"
+    "GPT-6.2 Sol", "gpt-6.2-sol" -> "gpt-6.2-sol"
+    "GPT-6.2 Astra", "gpt-6.2-astra" -> "gpt-6.2-astra"
+    "GPT-6.1 Sol", "gpt-6.1-sol" -> "gpt-6.1-sol"
+    "GPT-6.1 Terra", "gpt-6.1-terra" -> "gpt-6.1-terra"
+    "GPT-6 Luna", "gpt-6-luna" -> "gpt-6-luna"
+    "GPT-6 Sol", "gpt-6-sol" -> "gpt-6-sol"
+    "GPT-6 Astra", "gpt-6-astra" -> "gpt-6-astra"
     "GPT-5.6 Sol", "gpt-5.6-sol" -> "gpt-5.6-sol"
     "GPT-5.6 Terra", "gpt-5.6-terra" -> "gpt-5.6-terra"
     "GPT-5.6 Luna", "gpt-5.6-luna" -> "gpt-5.6-luna"
@@ -495,6 +605,8 @@ internal fun antigravityModelBaseId(selected: String): String = when (selected) 
     "Gemini 3.6 Flash", "gemini-3.6-flash" -> "gemini-3.6-flash"
     "Gemini 3.5 Flash", "gemini-3.5-flash" -> "gemini-3.5-flash"
     "Gemini 3.1 Pro", "gemini-3.1-pro" -> "gemini-3.1-pro"
+    "Claude Opus 5.5", "claude-opus-5-5" -> "claude-opus-5-5"
+    "Claude Sonnet 5.5", "claude-sonnet-5-5" -> "claude-sonnet-5-5"
     "Claude Sonnet 4.6", "claude-sonnet-4-6" -> "claude-sonnet-4-6"
     "Claude Opus 4.6", "claude-opus-4-6", "claude-opus-4-6-thinking" -> "claude-opus-4-6-thinking"
     "GPT-OSS 120B", "gpt-oss-120b" -> "gpt-oss-120b"
@@ -629,6 +741,8 @@ data class AgentTask(
     val attachments: List<AgentAttachment> = emptyList(),
     /** Local skills selected while composing the original prompt. */
     val skills: List<AgentSkill> = emptyList(),
+    /** Known remote hosts referenced via `#host` in the original prompt. */
+    val hostHints: List<KnownHost> = emptyList(),
     /** A durable objective Andy keeps alongside the provider session. */
     val goal: String? = null,
     /** Follow-ups to send in order after this task's current successful run completes. */
@@ -1420,12 +1534,15 @@ fun promptWithLocalEvidencePathsHint(text: String, hint: String?): String =
 
 fun AgentTask.promptForCli(): String = promptWithImageHints(
     promptWithAttachmentHints(
-        promptWithLocalEvidencePathsHint(
-            promptWithEvidenceHint(
-                composeAgentPrompt(continuationPrompt ?: prompt, skills, id, planMode, goal),
-                contextBundleIds,
+        promptWithHostHints(
+            promptWithLocalEvidencePathsHint(
+                promptWithEvidenceHint(
+                    composeAgentPrompt(continuationPrompt ?: prompt, skills, id, planMode, goal),
+                    contextBundleIds,
+                ),
+                evidenceLocalPathsHint,
             ),
-            evidenceLocalPathsHint,
+            hostHints,
         ),
         attachments,
     ),
@@ -1437,9 +1554,13 @@ fun AgentTask.followUpPromptForCli(
     imagePaths: List<String>,
     skills: List<AgentSkill> = this.skills,
     attachments: List<AgentAttachment> = emptyList(),
+    hosts: List<KnownHost> = emptyList(),
 ): String = promptWithImageHints(
     promptWithAttachmentHints(
-        composeAgentPrompt(text, skills, id, planMode, goal),
+        promptWithHostHints(
+            composeAgentPrompt(text, skills, id, planMode, goal),
+            hosts,
+        ),
         attachments,
     ),
     imagePaths,
@@ -1460,9 +1581,13 @@ fun AgentTask.followUpCliPayload(
     imagePaths: List<String>,
     skills: List<AgentSkill> = emptyList(),
     attachments: List<AgentAttachment> = emptyList(),
+    hosts: List<KnownHost> = emptyList(),
 ): FollowUpCliPayload {
     val composed = promptWithAttachmentHints(
-        composeAgentPrompt(text, skills, id, planMode, goal),
+        promptWithHostHints(
+            composeAgentPrompt(text, skills, id, planMode, goal),
+            hosts,
+        ),
         attachments,
     )
     return when (agent) {
@@ -1482,9 +1607,13 @@ fun AgentTask.followUpPromptForLiveTerminal(
     imagePaths: List<String>,
     skills: List<AgentSkill> = emptyList(),
     attachments: List<AgentAttachment> = emptyList(),
+    hosts: List<KnownHost> = emptyList(),
 ): String = promptWithInlineImageHints(
     promptWithAttachmentHints(
-        composeAgentPrompt(text, skills, id, planMode, goal),
+        promptWithInlineHostHints(
+            composeAgentPrompt(text, skills, id, planMode, goal),
+            hosts,
+        ),
         attachments,
     ),
     imagePaths,

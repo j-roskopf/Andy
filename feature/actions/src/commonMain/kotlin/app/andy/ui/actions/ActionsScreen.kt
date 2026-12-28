@@ -3,6 +3,7 @@ package app.andy.ui.actions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -95,6 +96,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.andy.ui.components.Lucide
@@ -196,7 +198,17 @@ private fun isWorkflowAgentBusy(task: AgentTask): Boolean =
 private const val RecentSessionsPerProject = 5
 private const val ShowMoreSessionsIncrement = 20
 private val ProjectNavigatorWidth = 272.dp
+private val ProjectNavigatorTopInset = 8.dp
+private val ProjectNavigatorEndInset = 10.dp
+private val ProjectNavigatorGap = 12.dp
+private val ProjectNavigatorReservedEnd = ProjectNavigatorWidth + ProjectNavigatorEndInset + ProjectNavigatorGap
 private val ProjectNavigatorTopStrip = 44.dp
+private val ProjectNavigatorStackedMaxHeight = 320.dp
+private val ProjectNavigatorStackedMinHeight = 200.dp
+private const val ProjectNavigatorStackedHeightFraction = 0.42f
+private val ProjectChatMinSideBySideWidth = 360.dp
+private val ProjectNavigatorSideBySideMinWidth = ProjectNavigatorReservedEnd + ProjectChatMinSideBySideWidth
+private val ProjectChatCompactControlsWidth = 640.dp
 
 /**
  * How long the outgoing project list is held after a host switch reports success. Only a release
@@ -239,6 +251,8 @@ private fun ProjectCockpit(
     val mergeRemoteProjects = workspaceState.mergeRemoteProjects
     var selectedProjectId by remember { mutableStateOf<String?>(null) }
     var selectedTaskId by remember { mutableStateOf<String?>(null) }
+    // Reset to expanded for each project, matching the navigator's old local state.
+    var projectNavigatorExpanded by remember(selectedProjectId) { mutableStateOf(true) }
     var initialWorkflowSelectionApplied by remember { mutableStateOf(false) }
     var initialCanvasApplied by remember { mutableStateOf(false) }
     val activeCanvas = selectedProjectId?.let(activeProjectCanvas) ?: ProjectCanvas.Chat
@@ -794,16 +808,49 @@ private fun ProjectCockpit(
                     }
                 } else {
                     WorkspaceCanvas(Modifier.widthIn(min = chatMinWidth).weight(1f).fillMaxHeight()) {
-                        Box(Modifier.fillMaxSize()) {
-                            Box(
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val workspaceWidth = maxWidth
+                            // Side-by-side needs enough room for the card plus a readable chat.
+                            // Narrower workspaces stack the card above chat and push it down.
+                            val navigatorStacked = workspaceWidth < ProjectNavigatorSideBySideMinWidth
+                            val navigatorStackedHeight = (maxHeight * ProjectNavigatorStackedHeightFraction)
+                                .coerceIn(ProjectNavigatorStackedMinHeight, ProjectNavigatorStackedMaxHeight)
+                            val navigatorStackedReservedTop =
+                                ProjectNavigatorTopInset + navigatorStackedHeight + ProjectNavigatorGap
+                            val navigatorAnimSpec = tween<Dp>(
+                                durationMillis = if (projectNavigatorExpanded) 220 else 240,
+                                easing = FastOutSlowInEasing,
+                            )
+                            val navigatorReservedEnd by animateDpAsState(
+                                targetValue = if (projectNavigatorExpanded && !navigatorStacked) {
+                                    ProjectNavigatorReservedEnd
+                                } else {
+                                    0.dp
+                                },
+                                animationSpec = navigatorAnimSpec,
+                                label = "projectNavigatorReservedEnd",
+                            )
+                            val navigatorReservedTop by animateDpAsState(
+                                targetValue = if (projectNavigatorExpanded && navigatorStacked) {
+                                    navigatorStackedReservedTop
+                                } else {
+                                    ProjectNavigatorTopStrip
+                                },
+                                animationSpec = navigatorAnimSpec,
+                                label = "projectNavigatorReservedTop",
+                            )
+                            BoxWithConstraints(
                                 Modifier
                                     .fillMaxSize()
-                                    // Reserve the top strip for the floating navigator pill.
-                                    .padding(top = ProjectNavigatorTopStrip)
+                                    // Reserve the top strip for the collapsed navigator pill and
+                                    // space for the expanded card so chat never sits under it.
+                                    .padding(top = navigatorReservedTop)
+                                    .padding(end = navigatorReservedEnd)
                                     .testTag("project-chat-pane"),
                             ) {
+                                val wrapComposerControls = maxWidth < ProjectChatCompactControlsWidth
                                 val selected = agentTasks.firstOrNull { it.id == selectedTaskId && it.projectId == current.id }
-                                Box(Modifier.fillMaxSize()) {
+                                Box(Modifier.fillMaxSize().testTag("project-chat-content")) {
                                     // Keep the composer mounted so draft text/images survive opening a transcript.
                                     RetainedDestination(active = selected == null) {
                                         AgentTaskComposerPane(
@@ -814,6 +861,7 @@ private fun ProjectCockpit(
                                             modifier = Modifier.fillMaxSize(),
                                             workspaceState = workspaceState,
                                             dictationActive = active && selected == null,
+                                            wrapComposerControls = wrapComposerControls,
                                         )
                                     }
                                     if (selected != null) {
@@ -830,6 +878,7 @@ private fun ProjectCockpit(
                                             onOpenKanbanCard = {
                                                 onOpenProjectCanvas(current.id, ProjectCanvas.Kanban, null)
                                             },
+                                            wrapComposerControls = wrapComposerControls,
                                         )
                                     }
                                 }
@@ -837,6 +886,15 @@ private fun ProjectCockpit(
                             ProjectChatToolbar(
                                 project = current,
                                 canvas = activeCanvas,
+                                expanded = projectNavigatorExpanded,
+                                onExpandedChange = { projectNavigatorExpanded = it },
+                                stacked = navigatorStacked,
+                                stackedHeight = navigatorStackedHeight,
+                                cardWidth = if (navigatorStacked) {
+                                    (workspaceWidth - ProjectNavigatorEndInset * 2).coerceAtLeast(160.dp)
+                                } else {
+                                    ProjectNavigatorWidth
+                                },
                                 tasksNeedAttention = projectTasks.any { task ->
                                     task.workflowTaskId != null && task.status == AgentStatus.Blocked
                                 },
@@ -847,7 +905,7 @@ private fun ProjectCockpit(
                                 },
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(top = 8.dp),
+                                    .padding(top = ProjectNavigatorTopInset),
                             )
                         }
                     }
@@ -1746,6 +1804,11 @@ private fun SessionRowEndOverlay(
 private fun ProjectChatToolbar(
     project: ActionProject,
     canvas: ProjectCanvas,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    stacked: Boolean = false,
+    stackedHeight: Dp = ProjectNavigatorStackedMaxHeight,
+    cardWidth: Dp = ProjectNavigatorWidth,
     tasksNeedAttention: Boolean,
     tasksWorking: Boolean,
     tasksUnread: Boolean,
@@ -1757,7 +1820,7 @@ private fun ProjectChatToolbar(
     LaunchedEffect(project.contextDir) {
         githubUrl = detectGithubRepositoryUrl(project.contextDir)
     }
-    var expanded by remember(project.id) { mutableStateOf(true) }
+    val cardScrollState = rememberScrollState()
     val surface = AndyColors.ContentBg
     val cardShape = RoundedCornerShape(20.dp)
     val pillShape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp)
@@ -1767,7 +1830,7 @@ private fun ProjectChatToolbar(
 
     fun select(destination: ProjectCanvas) {
         onCanvasChange(destination)
-        expanded = false
+        onExpandedChange(false)
     }
 
     Box(modifier, contentAlignment = Alignment.TopEnd) {
@@ -1778,10 +1841,11 @@ private fun ProjectChatToolbar(
         ) {
             Row(
                 Modifier
+                    .testTag("project-navigator-pill")
                     .clip(pillShape)
                     .background(surface)
                     .border(1.dp, PaneDividerTint, pillShape)
-                    .clickable(role = Role.Button) { expanded = true }
+                    .clickable(role = Role.Button) { onExpandedChange(true) }
                     .semantics { contentDescription = "Open project navigation" }
                     .padding(start = 11.dp, top = 7.dp, bottom = 7.dp, end = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1809,26 +1873,45 @@ private fun ProjectChatToolbar(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = expandHorizontally(
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
-                expandFrom = Alignment.End,
-                clip = true,
-            ) + fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing)),
-            exit = shrinkHorizontally(
-                animationSpec = tween(240, easing = FastOutSlowInEasing),
-                shrinkTowards = Alignment.End,
-                clip = true,
-            ) + fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)),
+            enter = if (stacked) {
+                expandVertically(
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.Top,
+                    clip = true,
+                ) + fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+            } else {
+                expandHorizontally(
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    expandFrom = Alignment.End,
+                    clip = true,
+                ) + fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+            },
+            exit = if (stacked) {
+                shrinkVertically(
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.Top,
+                    clip = true,
+                ) + fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing))
+            } else {
+                shrinkHorizontally(
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    shrinkTowards = Alignment.End,
+                    clip = true,
+                ) + fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing))
+            },
         ) {
-            Box(Modifier.padding(end = 10.dp)) {
+            Box(Modifier.padding(end = ProjectNavigatorEndInset)) {
                 Column(
                     Modifier
-                        .width(ProjectNavigatorWidth)
+                        .testTag("project-navigator-panel")
+                        .width(cardWidth)
+                        .then(if (stacked) Modifier.height(stackedHeight) else Modifier)
                         .shadow(16.dp, cardShape, clip = false)
                         .clip(cardShape)
                         .background(surface)
                         .border(1.dp, PaneDividerTint, cardShape)
-                        .padding(8.dp),
+                        .padding(8.dp)
+                        .then(if (stacked) Modifier.verticalScroll(cardScrollState) else Modifier),
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Row(
@@ -1853,7 +1936,7 @@ private fun ProjectChatToolbar(
                         ProjectNavIconButton(
                             icon = Lucide.ChevronRight,
                             contentDescription = "Minimize project navigation",
-                            onClick = { expanded = false },
+                            onClick = { onExpandedChange(false) },
                         )
                     }
                     ProjectNavSectionLabel("Views")
@@ -1895,7 +1978,7 @@ private fun ProjectChatToolbar(
                             tasksUnread = false,
                             onClick = {
                                 uriHandler.openUri(url)
-                                expanded = false
+                                onExpandedChange(false)
                             },
                         )
                     }

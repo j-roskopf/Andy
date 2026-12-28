@@ -2,6 +2,7 @@ package app.andy.desktop.service
 
 import app.andy.desktop.service.computeruse.LocalComputerUseService
 import app.andy.desktop.service.remote.AndroidBackendSwitcher
+import app.andy.desktop.service.remote.DesktopRemoteHostBridgeService
 import app.andy.desktop.service.remote.DesktopRemoteSessionService
 import app.andy.desktop.service.remote.SwappableAgentBackend
 import app.andy.desktop.service.remote.SwappableAutomationService
@@ -21,6 +22,7 @@ import app.andy.desktop.service.agents.DesktopAgentRetentionService
 import app.andy.desktop.service.agents.DesktopAgentTaskStore
 import app.andy.desktop.service.agents.DesktopChatAttachmentService
 import app.andy.desktop.service.agents.DesktopOrchestrationPreferencesService
+import app.andy.desktop.service.agents.KnownHostDiscovery
 import app.andy.desktop.service.agents.defaultAndyAgentArtifactsDir
 import app.andy.desktop.service.agents.registerArchiveViewShutdownHook
 import app.andy.desktop.service.agents.OpenCodeAdapter
@@ -273,6 +275,7 @@ fun createDaemonRuntime(
         chatAttachmentService,
         kanban = kanban,
         chatCompletionNotifier = chatCompletionNotifier,
+        remoteHostBridge = DesktopRemoteHostBridgeService(),
     )
     val agentRetention = DesktopAgentRetentionService(
         runService = agentRuns,
@@ -534,11 +537,19 @@ private fun createDesktopClientRuntime(): DesktopRuntime {
     val socket = File(System.getProperty("user.home"), ".andy/andyd.sock")
     val agentScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val chatAttachmentService = DesktopChatAttachmentService()
+    val localKnownHostDiscovery = KnownHostDiscovery(workspaceStore = store)
     val remoteAgents = McpAgentRunClient(
         scope = agentScope,
         socketPath = socket,
         localAttachments = chatAttachmentService,
+        fallbackKnownHosts = { forceRefresh -> localKnownHostDiscovery.discover(forceRefresh) },
     )
+    agentScope.launch {
+        store.state
+            .map { it.savedSshTargets to it.sshTargetAliases }
+            .distinctUntilChanged()
+            .collect { remoteAgents.refreshKnownHosts() }
+    }
     // Attach-only terminal host: must not open ~/.andy/agents.db. andyd owns that
     // store; a second writer silently reverts chats / unread badges on GUI quit.
     val attachStoreDir = File(System.getProperty("java.io.tmpdir"), "andy-gui-attach").also { it.mkdirs() }
@@ -629,7 +640,17 @@ private fun createDesktopClientRuntime(): DesktopRuntime {
     // Network Access HTTP may be started by the GUI when andyd's port is free (or for
     // local tool MCP). Bind the daemon-client agent mirror so /api/chats and /ws/attention
     // are not empty / silent on an unbound DesktopMcpServerService.
-    mcp.bindAgentServices(swappableAgents, swappableAgents, swappableAutomations, plugins)
+    val remoteHostBridge = DesktopRemoteHostBridgeService(
+        activeControlPathFor = remoteSession::activeControlPathFor,
+        activeAndydSocketFor = remoteSession::activeAndydSocketFor,
+    )
+    mcp.bindAgentServices(
+        swappableAgents,
+        swappableAgents,
+        swappableAutomations,
+        plugins,
+        remoteHostBridge = remoteHostBridge,
+    )
     // Startup hooks belong to the process that owns andyd. In daemon-client mode the
     // standalone andyd already ran them (createDaemonRuntime); running them again here
     // would double every non-idempotent [[startup]] command.
@@ -857,6 +878,11 @@ private fun createEmbeddedDesktopRuntime(): DesktopRuntime {
     val swarmScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val chatCompletionNotifier = ChatCompletionNotifier(agentRuns, swarmScope).also { it.start() }
     DesktopKanbanStatusMirror(agentRuns, kanban, swarmScope).also { it.start() }
+    val embeddedRemoteSessionRef = AtomicReference<DesktopRemoteSessionService?>(null)
+    val embeddedRemoteHostBridge = DesktopRemoteHostBridgeService(
+        activeControlPathFor = { target -> embeddedRemoteSessionRef.get()?.activeControlPathFor(target) },
+        activeAndydSocketFor = { target -> embeddedRemoteSessionRef.get()?.activeAndydSocketFor(target) },
+    )
     mcp.bindAgentServices(
         agentRuns,
         agentRuns,
@@ -865,6 +891,7 @@ private fun createEmbeddedDesktopRuntime(): DesktopRuntime {
         chatAttachmentService,
         kanban = kanban,
         chatCompletionNotifier = chatCompletionNotifier,
+        remoteHostBridge = embeddedRemoteHostBridge,
     )
     plugins.runStartupHooks()
     val attachStoreDir = File(System.getProperty("java.io.tmpdir"), "andy-gui-attach").also { it.mkdirs() }
@@ -943,6 +970,7 @@ private fun createEmbeddedDesktopRuntime(): DesktopRuntime {
         localAttachments = chatAttachmentService,
     )
     remoteShellRef.set { remoteSession.shellEndpoint() }
+    embeddedRemoteSessionRef.set(remoteSession)
     val agentRetention = DesktopAgentRetentionService(
         runService = agentRuns,
         store = agentTaskStore,

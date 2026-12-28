@@ -176,6 +176,13 @@ class NetworkAccessClient(
         }
     }
 
+    suspend fun listKnownHosts(refresh: Boolean = false): List<KnownHostDto> {
+        val path = if (refresh) "/api/hosts?refresh=true" else "/api/hosts"
+        return getJson(path).jsonArray.map {
+            json.decodeFromJsonElement(KnownHostDto.serializer(), it)
+        }
+    }
+
     suspend fun chatDetail(id: String): ChatDetailDto {
         val element = getJson("/api/chats/${id.encodeURL()}")
         return json.decodeFromJsonElement(ChatDetailDto.serializer(), element)
