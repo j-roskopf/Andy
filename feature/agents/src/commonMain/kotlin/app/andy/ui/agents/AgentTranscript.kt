@@ -285,6 +285,8 @@ fun AgentTranscript(
     knownTasks: List<AgentTask> = emptyList(),
     /** Current chat id so spawn resolution does not link a row back to itself. */
     currentTaskId: String? = null,
+    /** Opens a spawned subagent in the chat's Subagents UI (by linked task id or toolCallId). */
+    onOpenSubagent: ((String) -> Unit)? = null,
     /**
      * In-chat find query. When non-blank, matching rows highlight and
      * [activeFindMatchIndex] scrolls into view.
@@ -888,6 +890,7 @@ fun AgentTranscript(
                                     onFileChangesUndo = onFileChangesUndo,
                                     knownTasks = knownTasks,
                                     currentTaskId = currentTaskId,
+                                    onOpenSubagent = onOpenSubagent,
                                     autoExpandThinkingSections = autoExpandThinkingSections,
                                     autoExpandToolSections = autoExpandToolSections,
                                 )
@@ -936,11 +939,13 @@ fun AgentTranscript(
                                     onToolFileOpen = onToolFileOpen,
                                     knownTasks = knownTasks,
                                     currentTaskId = currentTaskId,
+                                    onOpenSubagent = onOpenSubagent,
                                 )
                                 is TranscriptDisplayItem.ChildSpawns -> LinkedChildChatsBlock(
                                     children = item.tasks,
                                     knownTasks = knownTasks,
                                     currentTaskId = currentTaskId,
+                                    onOpenSubagent = onOpenSubagent,
                                 )
                             }
                         }
@@ -1443,6 +1448,7 @@ private fun TranscriptEvent(
     onFileChangesUndo: (AgentEvent.FileChanges) -> Unit,
     knownTasks: List<AgentTask> = emptyList(),
     currentTaskId: String? = null,
+    onOpenSubagent: ((String) -> Unit)? = null,
     autoExpandThinkingSections: Boolean = false,
     autoExpandToolSections: Boolean = false,
     /** Find navigation: expand without AnimatedVisibility so the hit is visible immediately. */
@@ -1524,13 +1530,14 @@ private fun TranscriptEvent(
         is AgentEvent.ToolCall -> if (AgentSpawnPresentation.isAgentSpawn(event.toolName, event.summary, event.detail)) {
             SpawningAgentsBlock(
                 sources = listOf(
-                    AgentSpawnPresentation.SpawnSource(event.toolName, event.summary, event.detail),
+                    AgentSpawnPresentation.SpawnSource(event.toolName, event.summary, event.detail, event.toolCallId),
                 ),
                 expanded = toolExpanded,
                 onExpandedChange = { expanded -> onToolExpandedChange(eventKey, expanded) },
                 animateExpansion = !forceExpandInstant && !autoExpandToolSections,
                 knownTasks = knownTasks,
                 currentTaskId = currentTaskId,
+                onOpenSubagent = onOpenSubagent,
             )
         } else {
             ToolBlock(
@@ -2223,6 +2230,7 @@ private fun CompactToolCallsBlock(
     onToolFileOpen: (ToolCallFileContent) -> Unit,
     knownTasks: List<AgentTask> = emptyList(),
     currentTaskId: String? = null,
+    onOpenSubagent: ((String) -> Unit)? = null,
     forceExpandInstant: Boolean = false,
 ) {
     // isAgentSpawn runs several regex passes over each event's summary/detail. Classifying
@@ -2257,6 +2265,7 @@ private fun CompactToolCallsBlock(
             animateExpansion = !forceExpandInstant && !autoExpandToolSections,
             knownTasks = knownTasks,
             currentTaskId = currentTaskId,
+            onOpenSubagent = onOpenSubagent,
         )
         return
     }
@@ -2305,12 +2314,14 @@ private fun CompactToolCallsBlock(
                         )
                         is AgentEvent.ToolCall -> if (isSpawn) {
                             val source = AgentSpawnPresentation.spawnSources(listOf(event)).singleOrNull()
-                                ?: AgentSpawnPresentation.SpawnSource(event.toolName, event.summary, event.detail)
+                                ?: AgentSpawnPresentation.SpawnSource(event.toolName, event.summary, event.detail, event.toolCallId)
                             SpawnedAgentLine(
                                 spawn = AgentSpawnPresentation.parse(source.toolName, source.summary, source.detail),
                                 indent = TranscriptAsideContentIndent,
                                 knownTasks = knownTasks,
                                 currentTaskId = currentTaskId,
+                                toolCallId = source.toolCallId,
+                                onOpenSubagent = onOpenSubagent,
                             )
                         } else {
                             ToolBlock(
@@ -2369,6 +2380,7 @@ private fun SpawningAgentsBlock(
     animateExpansion: Boolean = true,
     knownTasks: List<AgentTask> = emptyList(),
     currentTaskId: String? = null,
+    onOpenSubagent: ((String) -> Unit)? = null,
 ) {
     val count = sources.size.coerceAtLeast(1)
     TranscriptExpandableRow(
@@ -2390,6 +2402,8 @@ private fun SpawningAgentsBlock(
                     indent = TranscriptAsideContentIndent,
                     knownTasks = knownTasks,
                     currentTaskId = currentTaskId,
+                    toolCallId = source.toolCallId,
+                    onOpenSubagent = onOpenSubagent,
                 )
             }
         }
@@ -2406,6 +2420,7 @@ private fun LinkedChildChatsBlock(
     children: List<AgentTask>,
     knownTasks: List<AgentTask>,
     currentTaskId: String?,
+    onOpenSubagent: ((String) -> Unit)? = null,
 ) {
     if (children.isEmpty()) return
     Column(
@@ -2417,6 +2432,7 @@ private fun LinkedChildChatsBlock(
                 spawn = AgentSpawnPresentation.fromTask(child),
                 knownTasks = knownTasks,
                 currentTaskId = currentTaskId,
+                onOpenSubagent = onOpenSubagent,
             )
         }
     }
@@ -2454,12 +2470,24 @@ private fun SpawnedAgentLine(
     indent: Dp = TranscriptAsideIndent,
     knownTasks: List<AgentTask> = emptyList(),
     currentTaskId: String? = null,
+    toolCallId: String? = null,
+    onOpenSubagent: ((String) -> Unit)? = null,
 ) {
     val openAgentTask = LocalOpenAgentTask.current
     val taskId = remember(spawn, knownTasks, currentTaskId) {
         AgentSpawnPresentation.resolveTaskId(spawn, knownTasks, excludeTaskId = currentTaskId)
     }
     val linkedTask = remember(taskId, knownTasks) { knownTasks.firstOrNull { it.id == taskId } }
+    val subagentTargetId = taskId ?: toolCallId?.takeIf { it.isNotBlank() }
+    val clickAction: (() -> Unit)? = when {
+        onOpenSubagent != null && subagentTargetId != null -> {
+            { onOpenSubagent(subagentTargetId) }
+        }
+        taskId != null -> {
+            { openAgentTask(OpenAgentTaskRequest(taskId, linkedTask?.projectId)) }
+        }
+        else -> null
+    }
     // Prefer the live Andy chat title so the colored link matches the child inbox row.
     val displayName = linkedTask?.title?.takeIf { it.isNotBlank() } ?: spawn.name
     val displayType = spawn.type
@@ -2499,12 +2527,10 @@ private fun SpawnedAgentLine(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .then(
-                                if (taskId != null) {
+                                if (clickAction != null) {
                                     Modifier
                                         .pointerHoverIcon(PointerIcon.Hand)
-                                        .clickable {
-                                            openAgentTask(OpenAgentTaskRequest(taskId, linkedTask?.projectId))
-                                        }
+                                        .clickable(onClick = clickAction)
                                 } else {
                                     Modifier
                                 },

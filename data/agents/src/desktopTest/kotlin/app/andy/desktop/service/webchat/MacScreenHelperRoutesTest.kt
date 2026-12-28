@@ -84,6 +84,14 @@ class MacScreenHelperRoutesTest {
             assertNotNull(capsJson["supported"])
             assertNotNull(capsJson["addresses"])
 
+            // Authorized focus request succeeds with structured JSON
+            val focusResp = client.get("http://127.0.0.1:$port/api/screen-helper/focus") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+            }
+            assertEquals(HttpStatusCode.OK, focusResp.status)
+            val focusJson = Json.parseToJsonElement(focusResp.bodyAsText()).jsonObject
+            assertTrue(focusJson.containsKey("app") || focusJson.containsKey("error"))
+
             // Authorized diagnostics request succeeds
             val diagResp = client.get("http://127.0.0.1:$port/api/screen-helper/diagnostics") {
                 header(HttpHeaders.Authorization, "Bearer $token")
