@@ -61,6 +61,7 @@ import app.andy.ui.components.LocalChatFindHighlight
 import app.andy.ui.components.TextButton
 import app.andy.ui.components.activeRangeInLeaf
 import app.andy.ui.components.appendFindHighlighted
+import app.andy.ui.components.findTextLinks
 import app.andy.ui.components.highlightFindMatches
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1158,6 +1159,8 @@ private sealed interface UserMessageInlineSpan {
 /**
  * Styles `/skill` tokens as clickable cyan links and recognized `#host` tokens identically to the
  * composer (`ComposerHostTokenColor` text + 16% tinted background) in user transcript bubbles.
+ * Bare URLs and `[label](url)` links are made clickable too, matching the composer's inline link
+ * treatment, so a pasted link keeps reading as a link after it is sent.
  */
 internal fun buildUserMessageWithSkillLinks(
     text: String,
@@ -1170,13 +1173,6 @@ internal fun buildUserMessageWithSkillLinks(
     if (text.isEmpty()) return AnnotatedString("")
     val byName = skills.associateBy { it.name }
     val lowerHosts = hostTokens.mapTo(hashSetOf()) { it.lowercase() }
-    if (byName.isEmpty() && lowerHosts.isEmpty()) {
-        return if (find?.isActive == true) {
-            highlightFindMatches(text, find.query, find.activeRange)
-        } else {
-            AnnotatedString(text)
-        }
-    }
     val rawSpans = ArrayList<UserMessageInlineSpan>()
     if (byName.isNotEmpty()) {
         USER_MESSAGE_SKILL_TOKEN.findAll(text).forEach { match ->
@@ -1195,13 +1191,6 @@ internal fun buildUserMessageWithSkillLinks(
             if (start >= 0 && start < end) {
                 rawSpans += UserMessageInlineSpan.Host(start = start, end = end)
             }
-        }
-    }
-    if (rawSpans.isEmpty()) {
-        return if (find?.isActive == true) {
-            highlightFindMatches(text, find.query, find.activeRange)
-        } else {
-            AnnotatedString(text)
         }
     }
     rawSpans.sortBy { it.start }
@@ -1225,7 +1214,7 @@ internal fun buildUserMessageWithSkillLinks(
         background = hostColor.copy(alpha = 0.16f),
     )
     val findQuery = find?.trimmedQuery.orEmpty()
-    val withLinks = buildAnnotatedString {
+    return buildAnnotatedString {
         var cursor = 0
         for (span in spans) {
             if (span.start > cursor) {
@@ -1266,8 +1255,30 @@ internal fun buildUserMessageWithSkillLinks(
                 activeRangeInLeaf(cursor, text.length, find?.activeRange),
             )
         }
+        applyUserMessageLinks(text)
     }
-    return withLinks
+}
+
+private val UserMessageLinkStyles = TextLinkStyles(
+    style = SpanStyle(color = Cyan, textDecoration = TextDecoration.Underline),
+)
+
+/**
+ * Makes bare URLs and `[label](url)` links in a user bubble clickable, mirroring the composer:
+ * the hit target is underlined and markdown-link chrome is dimmed.
+ */
+private fun AnnotatedString.Builder.applyUserMessageLinks(text: String) {
+    findTextLinks(text).forEach { link ->
+        addLink(
+            LinkAnnotation.Url(url = link.url, styles = UserMessageLinkStyles),
+            start = link.start,
+            end = link.end,
+        )
+        val source = link.markdownRange ?: return@forEach
+        val chromeStyle = SpanStyle(color = Cyan.copy(alpha = 0.55f))
+        addStyle(chromeStyle, start = source.first, end = link.start)
+        addStyle(chromeStyle, start = link.end, end = source.last + 1)
+    }
 }
 
 /** Full user prose for copy actions — never bounded for display layout. */

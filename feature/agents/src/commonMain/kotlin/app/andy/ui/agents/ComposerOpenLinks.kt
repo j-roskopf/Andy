@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextLayoutResult
+import app.andy.ui.components.findTextLinks
 import app.andy.ui.theme.AndySpace
 
 /**
@@ -47,7 +48,7 @@ fun Modifier.composerOpenLinks(
         runCatching { uriHandler.openUri(url) }
     })
     val layout by rememberUpdatedState(layoutResult)
-    val links = remember(text) { findComposerLinks(text) }
+    val links = remember(text) { findTextLinks(text) }
     var hoveringLink by remember(text) { mutableStateOf(false) }
 
     val density = LocalDensity.current

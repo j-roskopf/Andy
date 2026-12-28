@@ -3,6 +3,9 @@ package app.andy.ui.agents
 import androidx.compose.ui.graphics.Color
 import app.andy.model.KnownHost
 import app.andy.model.KnownHostSource
+import app.andy.ui.components.findTextLinks
+import app.andy.ui.components.textLinkAt
+import app.andy.ui.components.trimAutolinkLength
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -180,19 +183,19 @@ class AgentTaskComposerTest {
     @Test
     fun findsClickableComposerLinksSkippingCode() {
         val text = "see https://example.com and [docs](https://andy.app) plus `https://nope.test`"
-        val links = findComposerLinks(text)
+        val links = findTextLinks(text)
         assertEquals(2, links.size)
         assertEquals("https://example.com", links[0].url)
         assertEquals("https://andy.app", links[1].url)
         assertEquals(text.indexOf("docs"), links[1].start)
-        assertNull(composerLinkAt(text, text.indexOf("nope")))
-        assertEquals("https://example.com", composerLinkAt(text, text.indexOf("example"))?.url)
+        assertNull(textLinkAt(text, text.indexOf("nope")))
+        assertEquals("https://example.com", textLinkAt(text, text.indexOf("example"))?.url)
     }
 
     @Test
     fun preservesBalancedParenthesesInMarkdownLinks() {
         val text = "check [wiki](https://en.wikipedia.org/wiki/Function_(mathematics)) for details"
-        val links = findComposerLinks(text)
+        val links = findTextLinks(text)
         assertEquals(1, links.size)
         assertEquals("https://en.wikipedia.org/wiki/Function_(mathematics)", links[0].url)
         assertEquals(text.indexOf("wiki"), links[0].start)

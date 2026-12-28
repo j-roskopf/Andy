@@ -775,7 +775,7 @@ private fun TranscriptBubble(
     when (event.type) {
         "user" -> ChatMessageBubble(sender = ChatBubbleSender.User) {
             val annotated = remember(message, hostTokens, hostColor) {
-                annotateMobileHostTokens(message, hostTokens, hostColor)
+                annotateMobileUserMessage(message, hostTokens, hostColor)
             }
             ChatBubbleText(annotated)
         }
