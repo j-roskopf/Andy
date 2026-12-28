@@ -17,6 +17,8 @@ object AgentSpawnPresentation {
         "agent",
         "mcp_task",
         "subagent",
+        "invoke_subagent",
+        "spawn_agent",
         "chat.start",
         "mcp_andy_chat_start",
         "mcp_emu_chat_start",
@@ -34,6 +36,7 @@ object AgentSpawnPresentation {
         val toolName: String?,
         val summary: String,
         val detail: String,
+        val toolCallId: String? = null,
     )
 
     fun isAgentSpawnTool(toolName: String?): Boolean {
@@ -73,6 +76,10 @@ object AgentSpawnPresentation {
         extractKeyValueFields(detailHead, fields)
         extractKeyValueFields(summaryHead, fields)
         if (fields.containsKey("subagent_type") || fields.containsKey("subagentType")) return true
+        // Codex spawn_agent and similar: agent_type + prompt/message.
+        if (fields.containsKey("agent_type") && (fields.containsKey("prompt") || fields.containsKey("message"))) {
+            return true
+        }
         // Andy chat.start: prompt + agent, optionally title.
         return fields.containsKey("prompt") && fields.containsKey("agent")
     }
@@ -125,6 +132,7 @@ object AgentSpawnPresentation {
                     detail = listOf(call.detail, result?.detail.orEmpty())
                         .filter { it.isNotBlank() }
                         .joinToString("\n"),
+                    toolCallId = call.toolCallId,
                 )
             }
     }

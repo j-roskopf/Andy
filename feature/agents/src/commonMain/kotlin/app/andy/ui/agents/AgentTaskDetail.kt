@@ -97,6 +97,7 @@ import app.andy.model.CONNECTION_STALL_RETRY_PROMPT
 import app.andy.model.IMPLEMENT_PLAN_PROMPT
 import app.andy.model.AgentAttachment
 import app.andy.model.AgentEvent
+import app.andy.model.AgentSubagents
 import app.andy.model.hasSendableAttachments
 import app.andy.model.metadataLabel
 import app.andy.model.turnWorkedDurationMs
@@ -183,6 +184,7 @@ import kotlinx.coroutines.launch
 private sealed class AgentToolSidePaneState {
     data class SingleFile(val diff: AgentFileDiff) : AgentToolSidePaneState()
     data class FileChangesReview(val snapshot: AgentThreadChangeSnapshot) : AgentToolSidePaneState()
+    data class Subagents(val selectedId: String? = null) : AgentToolSidePaneState()
 }
 
 @Composable
@@ -328,6 +330,14 @@ fun AgentTaskDetail(
         if (hasStagedImages || hasStagedAttachments) scrollToLatestRequest++
     }
     val transcriptEvents by services.agentRuns.events(task.id).collectAsState()
+    val subagentSummary = remember(transcriptEvents, knownAgentTasks, task.id) {
+        AgentSubagents.collect(
+            events = transcriptEvents,
+            knownTasks = knownAgentTasks,
+            currentTaskId = task.id,
+        )
+    }
+    val subagentsPaneOpen = filePreviewPane == null && toolSidePane is AgentToolSidePaneState.Subagents
     LaunchedEffect(task.id, task.status, worktreeEnvironment?.ownerTaskId) {
         val ownerTaskId = worktreeEnvironment?.ownerTaskId
         if (ownerTaskId != null && !task.isActive) {
@@ -620,12 +630,53 @@ fun AgentTaskDetail(
         if (task.goal == null) goalEditorOpen = false
     }
 
+    /** Runs [action] immediately, or asks before discarding unsaved edits in the file preview pane. */
+    fun withPreviewDraftGuard(action: () -> Unit) {
+        val preview = filePreviewPane
+        if (preview == null || preview.draft == null || preview.draft == preview.document?.content) {
+            action()
+            return
+        }
+        pendingConfirmation = PendingConfirmation(
+            title = "Discard unsaved changes?",
+            message = "Switching side panes will discard your unsaved edits to ${preview.requestedPath.substringAfterLast('/').substringAfterLast('\\')}.",
+            confirmLabel = "Discard",
+        ) {
+            filePreviewPane = null
+            action()
+        }
+    }
+
     fun openToolFile(content: ToolCallFileContent) {
-        toolSidePane = AgentToolSidePaneState.SingleFile(diffFromToolCallFileContent(content))
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.SingleFile(diffFromToolCallFileContent(content))
+        }
     }
 
     fun openFileChangesReview(change: AgentEvent.FileChanges) {
-        toolSidePane = AgentToolSidePaneState.FileChangesReview(change.snapshot)
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.FileChangesReview(change.snapshot)
+        }
+    }
+
+    fun toggleSubagentsPane() {
+        if (filePreviewPane == null && toolSidePane is AgentToolSidePaneState.Subagents) {
+            toolSidePane = null
+            return
+        }
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.Subagents(selectedId = null)
+        }
+    }
+
+    fun openSubagent(subagentId: String) {
+        withPreviewDraftGuard {
+            filePreviewPane = null
+            toolSidePane = AgentToolSidePaneState.Subagents(selectedId = subagentId)
+        }
     }
 
     fun requestUndoFileChanges(change: AgentEvent.FileChanges) {
@@ -933,9 +984,6 @@ fun AgentTaskDetail(
                     },
                 )
                 .clipToBounds()
-                .onSizeChanged { size ->
-                    chatPaneWidth = with(density) { size.width.toDp() }
-                }
                 .then(
                     if (acpTask && filePreviewPane == null) {
                         // Transcript clicks often don't move keyboard focus (list/sidebar keeps
@@ -964,158 +1012,181 @@ fun AgentTaskDetail(
             val onImagesStaged = remember<(List<String>) -> Unit>(task.id) {
                 { staged -> imagesStagedLatest.value(staged) }
             }
-            if (acpTask) {
-                val pendingPermissionId = task.userInputRequest
-                    ?.takeIf { it.origin == AgentUserInputOrigin.AcpPermission }
-                    ?.id
-                Row(Modifier.fillMaxSize()) {
-                    AgentTranscript(
-                        events = transcriptEvents,
-                        isActive = task.isActive,
-                        showThinkingIndicator = isSessionWorking(task) || isChatLaunching(task) || isChatRelaunching(task),
-                        awaitingPlanConfirmation = awaitingPlanConfirmation,
-                        agentLabel = task.agent.cliName,
-                        originalPrompt = task.prompt.ifBlank { task.title },
-                        originalImagePaths = task.imagePaths,
-                        originalAttachments = task.attachments,
-                        originalSkills = task.skills,
-                        originalPromptAtMillis = task.createdAtMillis,
-                        restoreScrollKey = task.id,
-                        scrollMemory = transcriptScrollMemory,
-                        scrollToLatestRequest = scrollToLatestRequest,
-                        pendingSendEntranceText = pendingSendEntranceText,
-                        onPendingSendEntranceConsumed = { pendingSendEntranceText = null },
-                        autoExpandThinkingSections = workspaceState.agentTranscriptAutoExpandThinking,
-                        autoExpandToolSections = workspaceState.agentTranscriptAutoExpandTools,
-                        collapseActivityBetweenMessages = workspaceState.agentTranscriptCollapseActivityBlocks,
-                        pendingContent = task.userInputRequest?.let { request ->
-                            {
-                                AgentUserInputCard(
-                                    request = request,
-                                    onSubmit = { answers ->
-                                        services.agentRuns.respondToUserInput(task.id, request.id, answers)
-                                    },
+            val pendingPermissionId = task.userInputRequest
+                ?.takeIf { it.origin == AgentUserInputOrigin.AcpPermission }
+                ?.id
+            Row(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .onSizeChanged { size ->
+                            chatPaneWidth = with(density) { size.width.toDp() }
+                        },
+                ) {
+                    if (acpTask) {
+                        AgentTranscript(
+                            events = transcriptEvents,
+                            isActive = task.isActive,
+                            showThinkingIndicator = isSessionWorking(task) || isChatLaunching(task) || isChatRelaunching(task),
+                            awaitingPlanConfirmation = awaitingPlanConfirmation,
+                            agentLabel = task.agent.cliName,
+                            originalPrompt = task.prompt.ifBlank { task.title },
+                            originalImagePaths = task.imagePaths,
+                            originalAttachments = task.attachments,
+                            originalSkills = task.skills,
+                            originalPromptAtMillis = task.createdAtMillis,
+                            restoreScrollKey = task.id,
+                            scrollMemory = transcriptScrollMemory,
+                            scrollToLatestRequest = scrollToLatestRequest,
+                            pendingSendEntranceText = pendingSendEntranceText,
+                            onPendingSendEntranceConsumed = { pendingSendEntranceText = null },
+                            autoExpandThinkingSections = workspaceState.agentTranscriptAutoExpandThinking,
+                            autoExpandToolSections = workspaceState.agentTranscriptAutoExpandTools,
+                            collapseActivityBetweenMessages = workspaceState.agentTranscriptCollapseActivityBlocks,
+                            pendingContent = task.userInputRequest?.let { request ->
+                                {
+                                    AgentUserInputCard(
+                                        request = request,
+                                        onSubmit = { answers ->
+                                            services.agentRuns.respondToUserInput(task.id, request.id, answers)
+                                        },
+                                    )
+                                }
+                            },
+                            activePermissionRequestId = pendingPermissionId,
+                            onToolFileOpen = ::openToolFile,
+                            onSkillOpen = ::openSkill,
+                            knownHostTokens = remember(knownHosts, task.hostHints) {
+                                buildSet {
+                                    knownHosts.forEach { host ->
+                                        add(host.token)
+                                        add(host.sshTarget)
+                                    }
+                                    task.hostHints.forEach { host ->
+                                        add(host.token)
+                                        add(host.sshTarget)
+                                    }
+                                }
+                            },
+                            onFileChangesReview = ::openFileChangesReview,
+                            onFileChangesUndo = ::requestUndoFileChanges,
+                            knownTasks = knownAgentTasks,
+                            currentTaskId = task.id,
+                            onOpenSubagent = ::openSubagent,
+                            findQuery = if (findVisible) findQuery else "",
+                            activeFindMatchIndex = findMatchIndex,
+                            onFindMatchesChanged = { count -> findMatchCount = count },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        AgentTerminalSurface(
+                            services = services,
+                            taskId = task.id,
+                            sessionActive = terminalSessionActive,
+                            onImagesStaged = onImagesStaged,
+                            maskBottomChrome = showCompletedTurnChrome && !terminalSessionActive,
+                            modifier = terminalModifier,
+                        )
+                    }
+                    // Floating chips: top-right over the chat/terminal pane (Computer Use + Environment).
+                    val computerUseHud by services.computerUse.hud.collectAsState()
+                    val environmentWorktree = worktreeEnvironment?.takeIf { !terminalSessionActive }
+                    if (computerUseHud != null || environmentWorktree != null) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = AndySpace.Space2, end = AndySpace.Space2)
+                                .zIndex(2f),
+                            verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            computerUseHud?.let { hud ->
+                                ComputerUseChatPanel(
+                                    services = services,
+                                    state = hud,
+                                    paneWidth = chatPaneWidth,
+                                    contentFullBleed = !acpTask,
+                                    onStop = { services.computerUse.panic("hud stop") },
                                 )
                             }
-                        },
-                        activePermissionRequestId = pendingPermissionId,
-                        onToolFileOpen = ::openToolFile,
-                        onSkillOpen = ::openSkill,
-                        knownHostTokens = remember(knownHosts, task.hostHints) {
-                            buildSet {
-                                knownHosts.forEach { host ->
-                                    add(host.token)
-                                    add(host.sshTarget)
-                                }
-                                task.hostHints.forEach { host ->
-                                    add(host.token)
-                                    add(host.sshTarget)
-                                }
+                            if (environmentWorktree != null) {
+                                WorktreeEnvironmentPanel(
+                                    services = services,
+                                    task = task,
+                                    worktree = environmentWorktree,
+                                    diffSummary = diffSummary,
+                                    onDiffSummaryChange = { diffSummary = it },
+                                    onCopyText = copyText,
+                                    paneWidth = chatPaneWidth,
+                                    contentFullBleed = !acpTask,
+                                )
                             }
+                        }
+                    }
+                    if (acpTask && findVisible) {
+                        ChatFindBar(
+                            query = findQuery,
+                            onQueryChange = { findQuery = it },
+                            matchIndex = findMatchIndex,
+                            matchCount = findMatchCount,
+                            onFindNext = { findNext() },
+                            onFindPrevious = { findPrevious() },
+                            onClose = { closeChatFind() },
+                            focusNonce = findFocusNonce,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2)
+                                .zIndex(3f),
+                        )
+                    }
+                }
+                if (filePreviewPane != null || toolSidePane != null) {
+                    PaneDivider(
+                        onDrag = { dragX ->
+                            toolSidePaneWidth = (toolSidePaneWidth - dragX).coerceIn(280f, 900f)
                         },
-                        onFileChangesReview = ::openFileChangesReview,
-                        onFileChangesUndo = ::requestUndoFileChanges,
-                        knownTasks = knownAgentTasks,
-                        currentTaskId = task.id,
-                        findQuery = if (findVisible) findQuery else "",
-                        activeFindMatchIndex = findMatchIndex,
-                        onFindMatchesChanged = { count -> findMatchCount = count },
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
-                    if (filePreviewPane != null || toolSidePane != null) {
-                        PaneDivider(
-                            onDrag = { dragX ->
-                                toolSidePaneWidth = (toolSidePaneWidth - dragX).coerceIn(280f, 900f)
-                            },
-                        )
-                    }
-                    filePreviewPane?.let { preview ->
-                        FileLinkPreviewPane(
-                            state = preview,
-                            onTextChange = { _, text -> filePreviewPane = filePreviewPane?.copy(draft = text) },
-                            onSave = ::saveFilePreview,
-                            onClose = { filePreviewPane = null },
-                            modifier = Modifier.width(toolSidePaneWidth.dp).fillMaxHeight(),
-                        )
-                    } ?: when (val pane = toolSidePane) {
-                        is AgentToolSidePaneState.SingleFile -> AgentToolDiffSidePane(
-                            diff = pane.diff,
-                            viewMode = diffViewMode,
-                            onViewModeChange = { diffViewMode = it },
-                            onClose = { toolSidePane = null },
-                            modifier = Modifier.width(toolSidePaneWidth.dp).fillMaxHeight(),
-                        )
-                        is AgentToolSidePaneState.FileChangesReview -> AgentChangesReviewSidePane(
-                            snapshot = pane.snapshot,
-                            viewMode = diffViewMode,
-                            onViewModeChange = { diffViewMode = it },
-                            onClose = { toolSidePane = null },
-                            modifier = Modifier.width(toolSidePaneWidth.dp).fillMaxHeight(),
-                        )
-                        null -> Unit
-                    }
                 }
-            } else {
-                AgentTerminalSurface(
-                    services = services,
-                    taskId = task.id,
-                    sessionActive = terminalSessionActive,
-                    onImagesStaged = onImagesStaged,
-                    maskBottomChrome = showCompletedTurnChrome && !terminalSessionActive,
-                    modifier = terminalModifier,
-                )
-            }
-            // Floating chips: top-right over the chat/terminal pane (Computer Use + Environment).
-            val computerUseHud by services.computerUse.hud.collectAsState()
-            val environmentWorktree = worktreeEnvironment?.takeIf { !terminalSessionActive }
-            if (computerUseHud != null || environmentWorktree != null) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = AndySpace.Space2, end = AndySpace.Space2)
-                        .zIndex(2f),
-                    verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    computerUseHud?.let { hud ->
-                        ComputerUseChatPanel(
-                            services = services,
-                            state = hud,
-                            paneWidth = chatPaneWidth,
-                            contentFullBleed = !acpTask,
-                            onStop = { services.computerUse.panic("hud stop") },
-                        )
-                    }
-                    if (environmentWorktree != null) {
-                        WorktreeEnvironmentPanel(
-                            services = services,
-                            task = task,
-                            worktree = environmentWorktree,
-                            diffSummary = diffSummary,
-                            onDiffSummaryChange = { diffSummary = it },
-                            onCopyText = copyText,
-                            paneWidth = chatPaneWidth,
-                            contentFullBleed = !acpTask,
-                        )
-                    }
+                filePreviewPane?.let { preview ->
+                    FileLinkPreviewPane(
+                        state = preview,
+                        onTextChange = { _, text -> filePreviewPane = filePreviewPane?.copy(draft = text) },
+                        onSave = ::saveFilePreview,
+                        onClose = { filePreviewPane = null },
+                        modifier = Modifier.width(toolSidePaneWidth.dp).fillMaxHeight(),
+                    )
+                } ?: when (val pane = toolSidePane) {
+                    is AgentToolSidePaneState.SingleFile -> AgentToolDiffSidePane(
+                        diff = pane.diff,
+                        viewMode = diffViewMode,
+                        onViewModeChange = { diffViewMode = it },
+                        onClose = { toolSidePane = null },
+                        modifier = Modifier.width(toolSidePaneWidth.dp).fillMaxHeight(),
+                    )
+                    is AgentToolSidePaneState.FileChangesReview -> AgentChangesReviewSidePane(
+                        snapshot = pane.snapshot,
+                        viewMode = diffViewMode,
+                        onViewModeChange = { diffViewMode = it },
+                        onClose = { toolSidePane = null },
+                        modifier = Modifier.width(toolSidePaneWidth.dp).fillMaxHeight(),
+                    )
+                    is AgentToolSidePaneState.Subagents -> SubagentsSidePane(
+                        summary = subagentSummary,
+                        selectedSubagentId = pane.selectedId,
+                        onSelectSubagent = { selectedId ->
+                            toolSidePane = AgentToolSidePaneState.Subagents(selectedId = selectedId)
+                        },
+                        onClose = { toolSidePane = null },
+                        knownTasks = knownAgentTasks,
+                        services = services,
+                        onCopyText = copyText,
+                        onToolFileOpen = ::openToolFile,
+                        modifier = Modifier.width(toolSidePaneWidth.dp).fillMaxHeight(),
+                    )
+                    null -> Unit
                 }
-            }
-            if (acpTask && findVisible) {
-                ChatFindBar(
-                    query = findQuery,
-                    onQueryChange = { findQuery = it },
-                    matchIndex = findMatchIndex,
-                    matchCount = findMatchCount,
-                    onFindNext = { findNext() },
-                    onFindPrevious = { findPrevious() },
-                    onClose = { closeChatFind() },
-                    focusNonce = findFocusNonce,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = AndySpace.Space3, vertical = AndySpace.Space2)
-                        .zIndex(3f),
-                )
             }
         }
         if (!acpTask && showCompletedTurnChrome) {
@@ -1250,9 +1321,18 @@ fun AgentTaskDetail(
         }
 
         val pinnedGoal = task.goal?.takeIf { task.userInputRequest == null }
-        // When the composer is hidden (live terminal), keep the goal strip on its own.
-        // When the composer is shown, the goal lives in ChatComposerLayout.contextBar so it
-        // sits flush against the input frame with no Column spacing gap.
+        // When the composer is hidden (live terminal), keep the goal / subagents strips on their own.
+        // When the composer is shown, they live in ChatComposerLayout.contextBar so they sit
+        // flush against the input frame with no Column spacing gap.
+        if (subagentSummary.isNotEmpty && !showFollowUpComposer) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                SubagentsPinnedSection(
+                    summary = subagentSummary,
+                    panelOpen = subagentsPaneOpen,
+                    onClick = ::toggleSubagentsPane,
+                )
+            }
+        }
         if (pinnedGoal != null && !showFollowUpComposer) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 GoalPursuitPinnedSection(
@@ -1329,28 +1409,44 @@ fun AgentTaskDetail(
                 highlighted = followUpImageDragActive,
                 drawerItems = followUpDrawerItems,
                 wrapBottomControls = wrapComposerControls,
-                contextBar = pinnedGoal?.let { goalText ->
+                contextBar = if (pinnedGoal != null || subagentSummary.isNotEmpty) {
                     {
-                        GoalPursuitBar(
-                            task = task,
-                            goal = goalText,
-                            editorOpen = goalEditorOpen,
-                            editorText = goalEditorText,
-                            onEditorOpenChange = { goalEditorOpen = it },
-                            onEditorTextChange = { goalEditorText = it },
-                            onSaveGoal = { services.agentRuns.updateGoal(task.id, it) },
-                            onClearGoal = {
-                                services.agentRuns.updateGoal(task.id, null)
-                                goalEditorOpen = false
-                            },
-                            onPause = {
-                                scope.launch(Dispatchers.Default) { services.agentRuns.stop(task.id) }
-                            },
-                            onResume = { prompt ->
-                                services.agentRuns.resume(task.id, prompt)
-                            },
-                        )
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(AndySpace.Space2),
+                        ) {
+                            if (subagentSummary.isNotEmpty) {
+                                SubagentsTriggerBar(
+                                    summary = subagentSummary,
+                                    panelOpen = subagentsPaneOpen,
+                                    onClick = ::toggleSubagentsPane,
+                                )
+                            }
+                            pinnedGoal?.let { goalText ->
+                                GoalPursuitBar(
+                                    task = task,
+                                    goal = goalText,
+                                    editorOpen = goalEditorOpen,
+                                    editorText = goalEditorText,
+                                    onEditorOpenChange = { goalEditorOpen = it },
+                                    onEditorTextChange = { goalEditorText = it },
+                                    onSaveGoal = { services.agentRuns.updateGoal(task.id, it) },
+                                    onClearGoal = {
+                                        services.agentRuns.updateGoal(task.id, null)
+                                        goalEditorOpen = false
+                                    },
+                                    onPause = {
+                                        scope.launch(Dispatchers.Default) { services.agentRuns.stop(task.id) }
+                                    },
+                                    onResume = { prompt ->
+                                        services.agentRuns.resume(task.id, prompt)
+                                    },
+                                )
+                            }
+                        }
                     }
+                } else {
+                    null
                 },
                 contextFraction = contextStatus?.fraction,
                 contextTooltip = contextStatus?.let { agentContextUsageSummary(it) },

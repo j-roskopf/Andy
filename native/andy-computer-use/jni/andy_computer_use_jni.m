@@ -5,6 +5,7 @@
  */
 
 #include <jni.h>
+#include <pthread.h>
 #include <unistd.h>
 #include <stdint.h>
 #include <string.h>
@@ -20,6 +21,25 @@ static JavaVM *g_jvm = NULL;
 static NSMutableDictionary<NSString *, id> *g_elements = nil; /* id -> AXUIElement */
 static CGEventSourceRef g_event_source = NULL;
 static id g_local_monitor = nil;
+static id g_activate_observer = nil;
+static id g_hide_observer = nil;
+static id g_terminate_observer = nil;
+
+static pthread_mutex_t g_frontmost_lock = PTHREAD_MUTEX_INITIALIZER;
+static pid_t g_frontmost_pid = 0;
+static NSString *g_frontmost_name = nil;
+static NSString *g_frontmost_bundle = nil;
+
+static void update_frontmost_from_app(NSRunningApplication *app) {
+    pid_t pid = app ? app.processIdentifier : 0;
+    NSString *name = app.localizedName ? [app.localizedName copy] : @"";
+    NSString *bundle = app.bundleIdentifier ? [app.bundleIdentifier copy] : @"";
+    pthread_mutex_lock(&g_frontmost_lock);
+    g_frontmost_pid = pid;
+    g_frontmost_name = name;
+    g_frontmost_bundle = bundle;
+    pthread_mutex_unlock(&g_frontmost_lock);
+}
 
 static void ensure_globals(void) {
     static dispatch_once_t once;
@@ -29,18 +49,84 @@ static void ensure_globals(void) {
         if (g_event_source != NULL) {
             CGEventSourceSetUserData(g_event_source, kAndyEventTag);
         }
-        /* Reject our own injected events so the agent cannot drive Andy's UI. */
-        g_local_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskAny
-                                                                handler:^NSEvent *(NSEvent *event) {
-            CGEventRef cge = event.CGEvent;
-            if (cge == NULL) return event;
-            int64_t tag = CGEventGetIntegerValueField(cge, kCGEventSourceUserData);
-            if (tag == kAndyEventTag) {
-                return nil; /* swallow */
-            }
-            return event;
-        }];
+        void (^setupMainThread)(void) = ^{
+            /* Reject our own injected events so the agent cannot drive Andy's UI. */
+            g_local_monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskAny
+                                                                    handler:^NSEvent *(NSEvent *event) {
+                CGEventRef cge = event.CGEvent;
+                if (cge == NULL) return event;
+                int64_t tag = CGEventGetIntegerValueField(cge, kCGEventSourceUserData);
+                if (tag == kAndyEventTag) {
+                    return nil; /* swallow */
+                }
+                return event;
+            }];
+
+            NSNotificationCenter *nc = [[NSWorkspace sharedWorkspace] notificationCenter];
+            g_activate_observer = [nc addObserverForName:NSWorkspaceDidActivateApplicationNotification
+                                                  object:nil
+                                                   queue:[NSOperationQueue mainQueue]
+                                              usingBlock:^(NSNotification *note) {
+                NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+                if (app != nil) {
+                    update_frontmost_from_app(app);
+                } else {
+                    update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+                }
+            }];
+            g_hide_observer = [nc addObserverForName:NSWorkspaceDidHideApplicationNotification
+                                              object:nil
+                                               queue:[NSOperationQueue mainQueue]
+                                          usingBlock:^(NSNotification *note) {
+                (void)note;
+                update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+            }];
+            g_terminate_observer = [nc addObserverForName:NSWorkspaceDidTerminateApplicationNotification
+                                                   object:nil
+                                                    queue:[NSOperationQueue mainQueue]
+                                               usingBlock:^(NSNotification *note) {
+                (void)note;
+                update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+            }];
+            update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+        };
+        if ([NSThread isMainThread]) {
+            setupMainThread();
+        } else {
+            dispatch_async(dispatch_get_main_queue(), setupMainThread);
+        }
     });
+}
+
+/*
+ * Freshly reads NSWorkspace.frontmostApplication on the main thread so pending activation
+ * notifications cannot leave a stale cached pid in front of synthetic input checks. Bounded to
+ * 50 ms off-main and fails closed (returns NO) rather than serving a possibly stale cache.
+ */
+static BOOL snapshot_frontmost_app(pid_t *outPid, NSString * __autoreleasing *outName, NSString * __autoreleasing *outBundle) {
+    ensure_globals();
+    if ([NSThread isMainThread]) {
+        update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+    } else {
+        dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @autoreleasepool {
+                update_frontmost_from_app([[NSWorkspace sharedWorkspace] frontmostApplication]);
+            }
+            dispatch_semaphore_signal(sem);
+        });
+        long rc = dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC));
+        if (rc != 0) {
+            return NO;
+        }
+    }
+
+    pthread_mutex_lock(&g_frontmost_lock);
+    *outPid = g_frontmost_pid;
+    *outName = g_frontmost_name ?: @"";
+    *outBundle = g_frontmost_bundle ?: @"";
+    pthread_mutex_unlock(&g_frontmost_lock);
+    return YES;
 }
 
 static NSString *ax_str(AXUIElementRef el, CFStringRef attr) {
@@ -130,12 +216,17 @@ static NSString *escape_json(NSString *s) {
 }
 
 static AXUIElementRef find_app(NSString *appName) {
+    pid_t selfPid = getpid();
     NSArray<NSRunningApplication *> *apps = [[NSWorkspace sharedWorkspace] runningApplications];
     for (NSRunningApplication *app in apps) {
         NSString *name = app.localizedName ?: @"";
         NSString *bundle = app.bundleIdentifier ?: @"";
         if ([name caseInsensitiveCompare:appName] == NSOrderedSame ||
             [bundle caseInsensitiveCompare:appName] == NSOrderedSame) {
+            /* Never query our own process via AX from a background thread (AppKit/AWT re-entrancy crash). */
+            if (app.processIdentifier == selfPid) {
+                return NULL;
+            }
             AXUIElementRef ax = AXUIElementCreateApplication(app.processIdentifier);
             AXUIElementSetMessagingTimeout(ax, 10.0);
             /* Defensive: tolerate failure on Chromium (§0.7). */
@@ -181,6 +272,19 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved) {
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM *vm, void *reserved) {
     (void)vm;
     (void)reserved;
+    NSNotificationCenter *nc = [[NSWorkspace sharedWorkspace] notificationCenter];
+    if (g_activate_observer != nil) {
+        [nc removeObserver:g_activate_observer];
+        g_activate_observer = nil;
+    }
+    if (g_hide_observer != nil) {
+        [nc removeObserver:g_hide_observer];
+        g_hide_observer = nil;
+    }
+    if (g_terminate_observer != nil) {
+        [nc removeObserver:g_terminate_observer];
+        g_terminate_observer = nil;
+    }
     if (g_local_monitor != nil) {
         [NSEvent removeMonitor:g_local_monitor];
         g_local_monitor = nil;
@@ -728,75 +832,89 @@ static pid_t find_app_pid(NSString *appName) {
 /*
  * Focused application + whether its focused control is a secure field. Used to keep synthetic
  * (coordinate / focus) input inside the armed scope instead of trusting global focus.
+ *
+ * Resolves the frontmost app on the main thread (bounded 50 ms refresh, failing closed with an
+ * error when the main queue cannot respond) and queries AXUIElementCreateApplication(pid) only
+ * for external PIDs. Calling AXUIElementCopyAttributeValue
+ * on the system-wide element or our own PID from a background thread causes macOS HIServices to
+ * synchronously re-enter AppKit/AWT accessibility callbacks on the calling thread with AppKit
+ * Thread's cached JNIEnv*, corrupting HotSpot's per-thread W^X state on Apple Silicon (SIGBUS).
  */
 JNIEXPORT jstring JNICALL
 Java_app_andy_desktop_service_computeruse_MacOsComputerUseNative_nativeFocusedAppInfo(
     JNIEnv *env, jclass cls) {
     (void)cls;
-    AXUIElementRef system = AXUIElementCreateSystemWide();
-    if (system == NULL) {
-        return (*env)->NewStringUTF(env, "{\"error\":\"no-system\"}");
-    }
-    AXUIElementSetMessagingTimeout(system, 5.0);
-    CFTypeRef appRef = NULL;
-    AXError err = AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute, &appRef);
-    CFRelease(system);
-    if (err != kAXErrorSuccess || appRef == NULL) {
-        return (*env)->NewStringUTF(env, "{\"error\":\"no-focus\"}");
-    }
-    AXUIElementRef app = (AXUIElementRef)appRef;
-    pid_t pid = 0;
-    AXUIElementGetPid(app, &pid);
-    NSString *name = ax_str(app, kAXTitleAttribute) ?: @"";
-    NSString *bundle = @"";
-    NSRunningApplication *ra = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
-    if (ra != nil) {
-        if (name.length == 0 && ra.localizedName != nil) name = ra.localizedName;
-        if (ra.bundleIdentifier != nil) bundle = ra.bundleIdentifier;
-    }
-    BOOL secure = NO;
-    BOOL textInput = NO;
-    NSString *role = @"";
-    NSString *subrole = @"";
-    BOOL hasFrame = NO;
-    CGRect frame = CGRectZero;
-    CFTypeRef focusRef = NULL;
-    if (AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &focusRef) == kAXErrorSuccess &&
-        focusRef != NULL) {
-        AXUIElementRef focus = (AXUIElementRef)focusRef;
-        role = ax_str(focus, kAXRoleAttribute) ?: @"";
-        subrole = ax_str(focus, kAXSubroleAttribute) ?: @"";
-        secure = [role isEqualToString:@"AXSecureTextField"] ||
-            [subrole isEqualToString:@"AXSecureTextField"];
-        textInput = secure ||
-            [role isEqualToString:@"AXTextField"] ||
-            [role isEqualToString:@"AXTextArea"] ||
-            [role isEqualToString:@"AXSearchField"] ||
-            [role isEqualToString:@"AXComboBox"] ||
-            [subrole isEqualToString:@"AXSearchField"];
-        if (!textInput && ([role isEqualToString:@"AXWebArea"] || [role isEqualToString:@"AXGroup"])) {
-            Boolean settable = false;
-            if (AXUIElementIsAttributeSettable(focus, kAXValueAttribute, &settable) == kAXErrorSuccess && settable) {
-                textInput = YES;
+    @autoreleasepool {
+        pid_t selfPid = getpid();
+        pid_t pid = 0;
+        NSString *name = @"";
+        NSString *bundle = @"";
+        if (!snapshot_frontmost_app(&pid, &name, &bundle) || pid <= 0) {
+            return (*env)->NewStringUTF(env, "{\"error\":\"focus-unavailable\"}");
+        }
+        if (pid == selfPid) {
+            NSString *json = [NSString stringWithFormat:
+                @"{\"app\":\"%@\",\"bundleId\":\"%@\",\"pid\":%d,\"secure\":false,\"textInput\":false,\"role\":\"\",\"subrole\":\"\"}",
+                escape_json(name), escape_json(bundle), (int)pid];
+            return (*env)->NewStringUTF(env, json.UTF8String);
+        }
+
+        AXUIElementRef app = AXUIElementCreateApplication(pid);
+        if (app == NULL) {
+            return (*env)->NewStringUTF(env, "{\"error\":\"no-focus\"}");
+        }
+        AXUIElementSetMessagingTimeout(app, 5.0);
+        if (name.length == 0) {
+            name = ax_str(app, kAXTitleAttribute) ?: @"";
+        }
+        BOOL secure = NO;
+        BOOL textInput = NO;
+        NSString *role = @"";
+        NSString *subrole = @"";
+        BOOL hasFrame = NO;
+        CGRect frame = CGRectZero;
+        CFTypeRef focusRef = NULL;
+        if (AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute, &focusRef) == kAXErrorSuccess &&
+            focusRef != NULL) {
+            AXUIElementRef focus = (AXUIElementRef)focusRef;
+            pid_t focusPid = 0;
+            AXUIElementGetPid(focus, &focusPid);
+            if (focusPid != selfPid) {
+                role = ax_str(focus, kAXRoleAttribute) ?: @"";
+                subrole = ax_str(focus, kAXSubroleAttribute) ?: @"";
+                secure = [role isEqualToString:@"AXSecureTextField"] ||
+                    [subrole isEqualToString:@"AXSecureTextField"];
+                textInput = secure ||
+                    [role isEqualToString:@"AXTextField"] ||
+                    [role isEqualToString:@"AXTextArea"] ||
+                    [role isEqualToString:@"AXSearchField"] ||
+                    [role isEqualToString:@"AXComboBox"] ||
+                    [subrole isEqualToString:@"AXSearchField"];
+                if (!textInput && ([role isEqualToString:@"AXWebArea"] || [role isEqualToString:@"AXGroup"])) {
+                    Boolean settable = false;
+                    if (AXUIElementIsAttributeSettable(focus, kAXValueAttribute, &settable) == kAXErrorSuccess && settable) {
+                        textInput = YES;
+                    }
+                }
+                if (textInput) {
+                    hasFrame = ax_frame(focus, &frame);
+                }
             }
+            CFRelease(focusRef);
         }
-        if (textInput) {
-            hasFrame = ax_frame(focus, &frame);
-        }
-        CFRelease(focusRef);
+        CFRelease(app);
+        NSString *frameJson = hasFrame
+            ? [NSString stringWithFormat:@",\"frame\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
+                (int)frame.origin.x, (int)frame.origin.y, (int)frame.size.width, (int)frame.size.height]
+            : @"";
+        NSString *json = [NSString stringWithFormat:
+            @"{\"app\":\"%@\",\"bundleId\":\"%@\",\"pid\":%d,\"secure\":%@,\"textInput\":%@,\"role\":\"%@\",\"subrole\":\"%@\"%@}",
+            escape_json(name), escape_json(bundle), (int)pid,
+            secure ? @"true" : @"false",
+            textInput ? @"true" : @"false",
+            escape_json(role), escape_json(subrole), frameJson];
+        return (*env)->NewStringUTF(env, json.UTF8String);
     }
-    CFRelease(appRef);
-    NSString *frameJson = hasFrame
-        ? [NSString stringWithFormat:@",\"frame\":{\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}",
-            (int)frame.origin.x, (int)frame.origin.y, (int)frame.size.width, (int)frame.size.height]
-        : @"";
-    NSString *json = [NSString stringWithFormat:
-        @"{\"app\":\"%@\",\"bundleId\":\"%@\",\"pid\":%d,\"secure\":%@,\"textInput\":%@,\"role\":\"%@\",\"subrole\":\"%@\"%@}",
-        escape_json(name), escape_json(bundle), (int)pid,
-        secure ? @"true" : @"false",
-        textInput ? @"true" : @"false",
-        escape_json(role), escape_json(subrole), frameJson];
-    return (*env)->NewStringUTF(env, json.UTF8String);
 }
 
 /*

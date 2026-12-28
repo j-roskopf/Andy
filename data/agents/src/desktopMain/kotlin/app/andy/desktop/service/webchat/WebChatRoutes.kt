@@ -58,11 +58,13 @@ import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.send
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -1053,24 +1055,24 @@ internal fun Application.installWebChatRoutes(
             }
 
             get("/screen-helper/capabilities") {
-                call.respondText(
-                    MacScreenHelperService.capabilitiesJson().toString(),
-                    ContentType.Application.Json,
-                )
+                val payload = withContext(Dispatchers.IO) {
+                    MacScreenHelperService.capabilitiesJson().toString()
+                }
+                call.respondText(payload, ContentType.Application.Json)
             }
 
             get("/screen-helper/focus") {
-                call.respondText(
-                    MacScreenHelperService.focusJson().toString(),
-                    ContentType.Application.Json,
-                )
+                val payload = withContext(Dispatchers.IO) {
+                    MacScreenHelperService.focusJson().toString()
+                }
+                call.respondText(payload, ContentType.Application.Json)
             }
 
             get("/screen-helper/diagnostics") {
-                call.respondText(
-                    MacScreenHelperService.diagnosticsJson().toString(),
-                    ContentType.Application.Json,
-                )
+                val payload = withContext(Dispatchers.IO) {
+                    MacScreenHelperService.diagnosticsJson().toString()
+                }
+                call.respondText(payload, ContentType.Application.Json)
             }
 
             // Keep unknown /api paths as JSON 404s — never the SPA index.html (200 HTML).
@@ -1101,7 +1103,9 @@ internal fun Application.installWebChatRoutes(
             try {
                 var lastPayload: String? = null
                 while (isActive) {
-                    val payload = MacScreenHelperService.focusJson().toString()
+                    val payload = withContext(Dispatchers.IO) {
+                        MacScreenHelperService.focusJson().toString()
+                    }
                     if (payload != lastPayload) {
                         lastPayload = payload
                         send(Frame.Text(payload))
